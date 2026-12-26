@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ghanti school app</title>
+<meta name="description" content="Attendance, fees, homework and notices for schools, in one app.">
+<meta name="theme-color" content="#14175e">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,400..800&display=swap">
+<style>
+/* One fixed palette in both themes: school bus, fountain-pen ink, tie red, uniform white. */
+:root{color-scheme:light;--bus:#ffc21a;--ink:#14175e;--blue:#2433e0;--red:#dd1f2a;--white:#fff;--line:#14175e;--head:60px}
+*{box-sizing:border-box;min-width:0}
+main{scroll-margin-top:var(--head)}
+body{margin:0;background:var(--bus);color:var(--ink);font:17px/1.5 "Anek Latin",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}
+h1,h2,.big{font-weight:800;font-stretch:118%;line-height:1.02;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:clamp(38px,6vw,76px)}h2{font-size:clamp(30px,4vw,50px)}
+h3{font-size:20px;font-weight:700;line-height:1.2}
+button,.btn{font:inherit;font-weight:700;color:inherit;cursor:pointer;border:2px solid var(--ink);background:var(--white);min-height:46px;padding:8px 18px;border-radius:0;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform .12s,box-shadow .12s;box-shadow:0 4px 0 var(--ink)}
+button:active,.btn:active{transform:translateY(4px);box-shadow:0 0 0 var(--ink)}
+.btn.main,button.main{background:var(--ink);color:#fff;box-shadow:0 4px 0 var(--red)}
+button.plain{box-shadow:none;border-color:transparent;background:none;text-decoration:underline;text-underline-offset:4px;padding-inline:4px}
+button.danger{color:var(--red)}
+input,select,textarea{font:inherit;font-size:17px;width:100%;min-height:46px;border:2px solid var(--ink);border-radius:0;background:#fff;color:var(--ink);padding:8px 12px}
+label{display:block;font-weight:600}
+:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{position:sticky;top:0;z-index:20;height:var(--head);background:var(--ink);color:#fff;display:flex;align-items:center;gap:clamp(10px,3vw,30px);padding-inline:max(16px,3vw)}
+header a{color:#fff;text-decoration:none;font-weight:600;min-height:44px;display:flex;align-items:center;border-bottom:4px solid transparent;border-top:4px solid transparent;white-space:nowrap}
+header a.on{border-bottom-color:var(--bus)}
+header .name:not([hidden])~.name{margin-left:0}header button{background:none;color:#fff;border-color:#fff;box-shadow:none;min-height:40px;padding:4px 14px}
+header .name{font-size:25px;font-weight:800;font-stretch:120%;margin-right:auto;letter-spacing:-.02em}
+</style>
+<header>
+  <a class="name" href="#home" id="front">Ghanti</a>
+  <a class="name" href="#app" id="who" hidden></a>
+  <a href="#app" id="enter">Sign in</a>
+  <button id="out" hidden>Sign out</button>
+</header>
+
+<style>
+html.app #front{display:none}
+.film{position:relative}
+.stage{position:relative;overflow:hidden;background:var(--bus);transition:background-color .55s}
+.film>.stage{position:sticky;top:var(--head);height:calc(100svh - var(--head))}
+#view3d,#view3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#view3d canvas{touch-action:pan-y;cursor:grab}
+#view3d.free canvas{touch-action:none}
+#tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#tags>*{position:absolute;left:0;top:0;white-space:nowrap;font-size:14px;font-weight:700;line-height:1.15;padding:5px 9px;background:#fff;color:var(--ink);border:2px solid var(--ink);box-shadow:none;min-height:0;text-align:center;display:block}
+#tags button{pointer-events:auto}#tags .off{background:var(--ink);color:#fff}
+#tags button:active{box-shadow:none}
+.steps{position:relative;margin-top:calc(-100svh + var(--head));pointer-events:none}
+.step{height:calc(100svh - var(--head));display:flex;align-items:center;padding:28px max(16px,5vw)}
+.step+.step{height:125svh}
+.step>div{width:min(41%,560px);pointer-events:auto}
+.step p{margin-top:16px;max-width:44ch;font-size:19px}
+.step .row{margin-top:26px}
+.slab{background:#fff;padding:clamp(20px,2.6vw,36px);border-bottom:10px solid var(--ink)}
+.slab .big{font-size:clamp(44px,6vw,82px);color:var(--red);display:block;margin-bottom:8px;font-variant-numeric:tabular-nums}
+@media(max-width:900px){.step{align-items:flex-start}.step>div{width:100%}.step p{font-size:17px;margin-top:10px}.step .row{margin-top:16px}.step+.step{align-items:flex-end;padding-bottom:20px}.slab .big{font-size:40px;margin-bottom:4px}.slab h2{font-size:27px}}
+</style>
+<main id="home">
+  <section class="film">
+    <div class="stage" data-stage="home"></div>
+    <div class="steps">
+      <div class="step"><div>
+        <h1>Run the whole school from one app.</h1>
+        <p>Attendance, fees, homework and notices for parents. Every school gets its own space, and its data stays its own.</p>
+        <div class="row"><a class="btn main" href="#app">Sign in</a><button id="ring">Ring the bell</button></div>
+      </div></div>
+      <div class="step"><div class="slab"><span class="big">7:40</span><h2>The bus leaves. The school day begins.</h2><p>Ghanti follows the day from the first class to the last notice.</p></div></div>
+      <div class="step"><div class="slab"><span class="big">8:05</span><h2>Tap only the children who are absent.</h2><p>Everyone starts as present. The teacher taps the empty seats and sends it. Parents see it in the app.</p></div></div>
+      <div class="step"><div class="slab"><span class="big">11:00</span><h2>See which class still owes fees.</h2><p>A taller pencil means more of the fee has come in. The office records each payment and gets a receipt number.</p></div></div>
+      <div class="step"><div class="slab"><span class="big">6:30</span><h2>The gate is shut. The day is on every phone.</h2><p>Homework and notices reach parents the same evening, in one place.</p></div></div>
+    </div>
+  </section>
+
+  <style>
+  .band{position:relative;padding:clamp(48px,7vw,96px) max(16px,5vw)}
+  .band>*{max-width:1240px;margin-inline:auto}
+  .who{background:#fff}.who table{width:100%;border-collapse:collapse;margin-top:32px;border-top:8px solid var(--ink)}
+  .who td,.who th{text-align:left;padding:18px 16px 18px 0;border-bottom:2px solid var(--ink);vertical-align:top}
+  .who th{font-size:clamp(20px,2.2vw,28px);font-weight:800;font-stretch:112%;line-height:1.1;width:26%}
+  .who thead th{font-size:16px;font-weight:600;font-stretch:100%;padding-block:10px}
+  .who td:last-child{color:var(--red);font-weight:600}
+  .add{background:var(--red);color:#fff}.add>div{display:grid;grid-template-columns:1.3fr 1fr;gap:32px;align-items:end}
+  .add p{font-size:19px;margin-bottom:22px}
+  footer{background:var(--ink);color:#fff;padding:32px max(16px,5vw);display:flex;flex-wrap:wrap;gap:8px 32px;justify-content:space-between;position:relative}
+  @media(max-width:700px){.add>div{grid-template-columns:1fr}.who thead{display:none}.who tr{display:block;padding-block:14px;border-bottom:2px solid var(--ink)}.who td,.who tbody th{display:block;width:auto;border:0;padding:3px 0}.who td:last-child::before{content:"Cannot see: "}}
+  </style>
+  <section class="band who">
+    <h2>Who sees what</h2>
+    <table><thead><tr><th>Person</th><th>Sees</th><th>Cannot see</th></tr></thead><tbody>
+      <tr><th>Principal</th><td>Everything in their own school</td><td>Any other school</td></tr>
+      <tr><th>Teacher</th><td>Their classes: attendance, homework, notices</td><td>Fees and other classes</td></tr>
+      <tr><th>Accountant</th><td>Fees, receipts and dues</td><td>Attendance and staff</td></tr>
+      <tr><th>Parent</th><td>Their own child</td><td>Any other child</td></tr>
+      <tr><th>Owner</th><td>Each school’s size, plan and payment</td><td>Student records, unless the school allows it</td></tr>
+    </tbody></table>
+  </section>
+  <section class="band add"><div>
+    <h2>One login for each person.</h2>
+    <div><p>The school office makes logins for teachers and parents. Each person picks their own password the first time they sign in.</p><a class="btn" href="#app" style="color:var(--ink)">Sign in</a></div>
+  </div></section>
+  <footer><span>Ghanti</span><span>The schools and classes pictured on this page are made up.</span></footer>
+</main>
+
+<style>
+#app{background:#fff;min-height:calc(100svh - var(--head));display:flex;flex-direction:column}
+.bar{background:var(--bus);padding:18px max(16px,3vw) 0;display:flex;flex-wrap:wrap;gap:10px 40px;align-items:end;border-bottom:3px solid var(--ink)}
+.bar>div{margin-right:auto;padding-bottom:14px}.bar h1{font-size:clamp(24px,3vw,34px)}
+.tabs{display:flex;gap:4px;overflow-x:auto;max-width:100%;margin-bottom:-3px}
+.tabs a{flex:none;color:var(--ink);font-weight:700;text-decoration:none;padding:11px clamp(11px,1.6vw,20px) 14px;border:3px solid transparent;border-bottom:0;min-height:46px}
+.tabs a.on{background:#fff;border-color:var(--ink)}
+.work{flex:1;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr)}
+.work>.stage{position:sticky;top:var(--head);height:calc(100svh - var(--head));align-self:start}
+.side{padding:24px max(20px,2vw) 60px;border-left:3px solid var(--ink)}
+.side h2{font-size:30px}.side h2+*{margin-top:12px}.side h2:not(:first-child){margin-top:36px}
+.sums{display:grid;grid-template-columns:auto 1fr;gap:0;margin:14px 0 18px;border-top:6px solid var(--ink)}
+.sums dt,.sums dd{margin:0;padding:8px 0;border-bottom:1px solid var(--ink)}
+.sums dd{font-weight:800;font-size:21px;text-align:right;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere;padding-left:16px}
+.list li{border-bottom:2px solid var(--ink);padding:12px 0;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.list li>span:first-child{flex:1 1 55%;line-height:1.3;overflow-wrap:anywhere}.list li>form,.list li>.row{flex-basis:100%}
+.list button{min-height:40px;padding:4px 12px;font-size:16px}
+small,.note{font-size:15px;font-weight:400}
+.pill{font-size:14px;font-weight:700;padding:2px 8px;border:2px solid var(--ink);white-space:nowrap}
+.pill.due{background:var(--red);color:#fff;border-color:var(--red)}.pill.stop{background:var(--ink);color:#fff}
+form{display:grid;gap:14px}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+textarea{min-height:120px;resize:vertical}
+.err{color:var(--red);font-weight:700}
+details{border-bottom:2px solid var(--ink);padding:4px 0}details[open]{padding-bottom:20px}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;gap:10px}summary::before{content:"+";font-size:24px;width:16px}details[open]>summary::before{content:"\2212"}
+details form{margin-top:8px}
+.stack2{display:grid;gap:12px;margin-top:18px}
+.kids{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}
+.kids button{justify-content:flex-start;box-shadow:none;padding:6px 10px;font-weight:600;line-height:1.15;text-align:left;overflow-wrap:anywhere}
+.kids button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.fact{border-bottom:2px solid var(--ink);padding:16px 0}.fact .big{font-size:34px;display:block;margin:2px 0 4px}
+.ask{background:var(--bus);padding:16px;margin:0 0 22px}.ask .row{margin-top:12px}.ask li{padding:8px 0;border-bottom:1px solid var(--ink);overflow-wrap:anywhere}.ask code{font-size:18px;font-weight:700;user-select:all}
+#toast{position:fixed;left:50%;bottom:22px;translate:-50% 0;z-index:40;background:var(--ink);color:#fff;padding:12px 18px;display:flex;gap:16px;align-items:center;width:max-content;max-width:calc(100% - 32px);border-bottom:5px solid var(--red)}
+#toast button{background:none;border:0;box-shadow:none;color:var(--bus);padding:0 6px;text-decoration:underline;min-height:0}
+@media(max-width:820px){.work{display:block}.work>.stage{position:relative;top:0;height:38svh;border-bottom:3px solid var(--ink)}.side{border-left:0}}
+</style>
+<main id="app" hidden>
+  <div class="bar"><div><h1 id="title"></h1><span class="note" id="sub"></span></div><nav class="tabs" id="tabs" aria-label="Sections"></nav></div>
+  <div class="work"><div class="stage" data-stage="app"></div><section class="side" id="side"></section></div>
+</main>
+<div id="toast" role="status" hidden></div>
+<script src="/three.min.js"></script>
+<script src="/town.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

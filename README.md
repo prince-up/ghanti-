@@ -1,41 +1,53 @@
 # Ghanti
 
-Animated 3D prototype of a school management app that is sold to many schools.
-One owner panel sits above all the schools. Each school has its own space.
+A school management app sold to many schools. One owner sits above all the schools, and each school sees only its own data.
 
-## Run it
+- `web`: the app, its server and its database (Next.js, PostgreSQL, Three.js)
+- `mobile`: the phone app for Expo Go, which opens the same app
 
-Open `index.html` in a browser, or serve the folder:
+## Run it on your computer
+
+You need Node.js 22.13 or newer (`node -v` shows yours). There is no database to install: the first run makes one in `web/.data`.
 
 ```
-python3 -m http.server 8000
+cd web
+npm install
+npm run dev
 ```
 
-Then open http://localhost:8000. Internet is needed: Three.js 0.149.0 loads from jsDelivr and the Anek Latin font from Google Fonts.
+Open http://localhost:3000/#app and make the owner account.
 
-## Run it on a phone
+For the phone, leave that running, open a second Terminal and see [mobile/README.md](mobile/README.md).
 
-The `mobile` folder is an Expo app for Expo Go. See [mobile/README.md](mobile/README.md).
+## First steps
 
-## Screens
+1. **Owner:** add a school. You get the principal's first password once, so write it down.
+2. **Principal:** sign in, add classes, add students (or paste them from Excel), add teachers, and pick each class's teacher.
+3. **Teacher:** send attendance and homework.
+4. **Principal or accountant:** add a fee, then record payments. Each payment gets a receipt number.
+5. **Parent:** sign in with their mobile number and see their own child.
 
-| Address | Screen |
-| --- | --- |
-| `#home` | Front page, a school day told by scrolling |
-| `#panel` | Owner panel: add, pause, remove and inspect schools |
-| `#school-principal` | Principal: attendance and fees |
-| `#school-teacher` | Teacher: mark who is absent |
-| `#school-parent` | Parent: one child's day |
+To try several people at once on one computer, use a private window for each.
 
-## What is not real yet
+## Put it online
 
-This is a front-end demo. All schools, people and amounts are samples, and changes are saved only in your own browser.
-There is no login, database, payment or messaging. Accountant, results and student screens are not built.
+1. Make a PostgreSQL database, for example on neon.tech, and copy its address.
+2. Import this repository on a Node.js host such as Vercel, with `web` as the root directory.
+3. Set `DATABASE_URL` to the database address and `SETUP_KEY` to a long secret of your own.
+4. Open the site, add `#app` to the address and make the owner account with that key.
+5. For the phone app, set `EXPO_PUBLIC_GHANTI_URL` to the site's address before `npm start` in `mobile`.
 
-## Planned next
+Turn on database backups before a real school uses it. On your own computer the data is the folder `web/.data`; stop the app before you copy it.
 
-1. Login, roles, owner panel and adding schools, with every school's data kept apart by `school_id`
-2. Students, teachers, classes and attendance
-3. Fees, receipts, exams and report cards
-4. Parent and student app, notifications
-5. Subscription billing, then timetable, transport and library
+## How school data stays apart
+
+- Every school table has a `school_id`, and PostgreSQL row level security hides other schools' rows even if a query forgets to.
+- Teachers reach only their own classes, and parents only their own children.
+- The owner sees totals. Student names open only after the principal allows it, and every look is recorded.
+- Passwords are stored as scrypt hashes. Eight wrong tries lock a login for 15 minutes.
+
+`npm test` in `web` checks these rules. Set `TEST_DATABASE_URL` to an empty database to run it on your own PostgreSQL.
+
+## Not built yet
+
+Online payment, SMS or WhatsApp messages, phone notifications, exams and report cards, timetable, bus tracking, and moving students to the next class. A parent's mobile number can belong to one school only.

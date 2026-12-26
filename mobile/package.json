@@ -8,20 +8,13 @@
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-safe-area-context": "~5.11.1",
-    "react-native-webview": "14.0.1"
+    "react-native-webview": "14.0.1",
+    "expo-constants": "~58.0.16"
   },
   "scripts": {
-    "postinstall": "node build-page.js",
     "start": "expo start",
     "android": "expo start --android",
-    "ios": "expo start --ios",
-    "page": "node build-page.js",
-    "prestart": "node build-page.js",
-    "preandroid": "node build-page.js",
-    "preios": "node build-page.js"
+    "ios": "expo start --ios"
   },
-  "private": true,
-  "devDependencies": {
-    "three": "0.149.0"
-  }
+  "private": true
 }

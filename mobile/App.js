@@ -1,72 +1,70 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import Constants from 'expo-constants';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
-import page from './page';
 
 const INK = '#14175e';
 const BUS = '#ffc21a';
-const HOST = 'https://ghanti.local/';
-const SOURCE = { html: page, baseUrl: HOST };
-const TABS = [
-  { id: 'home', label: 'Home', hash: '#home' },
-  { id: 'school', label: 'School app', hash: '#school-principal' },
-  { id: 'panel', label: 'Owner panel', hash: '#panel' },
-];
+
+// Online: set EXPO_PUBLIC_GHANTI_URL to the address of your site.
+// At home: the web app runs on the same computer as Expo, so its address is worked out from there.
+const computer = Constants.expoConfig?.hostUri?.split(':')[0];
+const SERVER = (process.env.EXPO_PUBLIC_GHANTI_URL || (computer ? `http://${computer}:3000` : '')).replace(/\/+$/, '');
 
 function Ghanti() {
   const web = useRef(null);
+  const canGoBack = useRef(false);
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState('home');
+  const [failed, setFailed] = useState(!SERVER);
 
-  const go = useCallback((hash) => {
-    web.current?.injectJavaScript(`window.ghantiGo && window.ghantiGo(${JSON.stringify(hash)}); true;`);
-  }, []);
-
-  // Android back button: return to Home first, then leave the app.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (tab === 'home') return false;
-      go('#home');
+      if (!canGoBack.current) return false;
+      web.current?.goBack();
       return true;
     });
     return () => sub.remove();
-  }, [tab, go]);
+  }, []);
 
   return (
-    <View style={[styles.app, { paddingTop: insets.top }]}>
+    <View style={[styles.app, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <StatusBar style="light" />
-      <WebView
-        ref={web}
-        style={styles.web}
-        source={SOURCE}
-        originWhitelist={['*']}
-        domStorageEnabled
-        bounces={false}
-        overScrollMode="never"
-        setSupportMultipleWindows={false}
-        onMessage={(e) => setTab(e.nativeEvent.data)}
-        onContentProcessDidTerminate={() => web.current?.reload()}
-        onShouldStartLoadWithRequest={(r) => {
-          if (r.url.startsWith(HOST) || r.url.startsWith('about:') || r.url.startsWith('data:')) return true;
-          Linking.openURL(r.url).catch(() => {});
-          return false;
-        }}
-      />
-      <View style={[styles.bar, { paddingBottom: insets.bottom }]} accessibilityRole="tablist">
-        {TABS.map((t) => (
-          <Pressable
-            key={t.id}
-            style={[styles.tab, tab === t.id && styles.tabOn]}
-            onPress={() => go(t.hash)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === t.id }}
-          >
-            <Text style={[styles.label, tab === t.id && styles.labelOn]}>{t.label}</Text>
-          </Pressable>
-        ))}
-      </View>
+      {failed ? (
+        <View style={styles.off}>
+          <Text style={styles.title}>Cannot reach Ghanti</Text>
+          <Text style={styles.text}>
+            {SERVER
+              ? `Start the web app on your computer (npm run dev in the web folder) and keep both on the same Wi-Fi. Tried ${SERVER}`
+              : 'Set EXPO_PUBLIC_GHANTI_URL to the address of your site.'}
+          </Text>
+          {SERVER ? (
+            <Pressable style={styles.button} onPress={() => setFailed(false)} accessibilityRole="button">
+              <Text style={styles.buttonText}>Try again</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : (
+        <WebView
+          ref={web}
+          style={styles.web}
+          source={{ uri: `${SERVER}/#app` }}
+          // Lets the page know it is inside the phone app.
+          onMessage={() => {}}
+          bounces={false}
+          overScrollMode="never"
+          setSupportMultipleWindows={false}
+          onNavigationStateChange={(n) => (canGoBack.current = n.canGoBack)}
+          onError={() => setFailed(true)}
+          onContentProcessDidTerminate={() => web.current?.reload()}
+          onShouldStartLoadWithRequest={(r) => {
+            if (r.url === SERVER || r.url.startsWith(`${SERVER}/`) || r.url.startsWith('about:')) return true;
+            Linking.openURL(r.url).catch(() => {});
+            return false;
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -82,9 +80,9 @@ export default function App() {
 const styles = StyleSheet.create({
   app: { flex: 1, backgroundColor: INK },
   web: { flex: 1, backgroundColor: BUS },
-  bar: { flexDirection: 'row', backgroundColor: INK },
-  tab: { flex: 1, minHeight: 54, alignItems: 'center', justifyContent: 'center', borderTopWidth: 4, borderTopColor: 'transparent' },
-  tabOn: { borderTopColor: BUS },
-  label: { color: '#fff', fontSize: 15, fontWeight: '600' },
-  labelOn: { color: BUS, fontWeight: '800' },
+  off: { flex: 1, backgroundColor: BUS, padding: 28, justifyContent: 'center' },
+  title: { color: INK, fontSize: 30, fontWeight: '800' },
+  text: { color: INK, fontSize: 17, lineHeight: 25, marginTop: 12 },
+  button: { backgroundColor: INK, minHeight: 50, marginTop: 24, alignItems: 'center', justifyContent: 'center' },
+  buttonText: { color: '#fff', fontSize: 17, fontWeight: '700' },
 });

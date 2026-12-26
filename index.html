@@ -44,6 +44,7 @@ header .name{font-size:25px;font-weight:800;font-stretch:120%;margin-right:auto;
 </header>
 
 <style>
+html.app{--head:0px}.app body>header,.app footer{display:none}
 .film{position:relative}
 .stage{position:relative;overflow:hidden;background:var(--bus);transition:background-color .55s}
 .film>.stage{position:sticky;top:var(--head);height:calc(100svh - var(--head))}
@@ -415,16 +416,20 @@ $('desk').addEventListener('click',e=>{const k=e.target.closest('[data-k]');if(k
 
 /* ---------- routes and scroll ---------- */
 const steps=[...document.querySelectorAll('.step')],MODES=['hero','bus','roll','fees','night'];
-let page='home';
+let page='home',at=location.hash;
+/* Inside the phone app the native tab bar drives the page, so links go through go() and not the address bar. */
+const phone=window.ReactNativeWebView;
+function go(h){at=h;route()}
+if(phone){document.documentElement.classList.add('app');window.ghantiGo=go;document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(a){e.preventDefault();go(a.hash)}})}
 function scrolled(){if(page!=='home')return;const mid=innerHeight*.6;let i=0;steps.forEach((s,j)=>{if(s.getBoundingClientRect().top<mid)i=j});G?.setMode(MODES[i]);G?.poke()}
-function route(first){const h=location.hash.slice(1);page=h==='panel'?'panel':h.startsWith('school-')?'school':'home';
+function route(first){if(!phone)at=location.hash;const h=at.slice(1);page=h==='panel'?'panel':h.startsWith('school-')?'school':'home';
  for(const p of['home','panel','school'])$(p).hidden=p!==page;
  document.querySelectorAll('[data-nav]').forEach(a=>a.classList.toggle('on',a.dataset.nav===page));
  if(page==='school'){const r=h.slice(7);role=['principal','teacher','parent'].includes(r)?r:'principal';desk()}
  if(page==='panel')panel();
  G?.mount(document.querySelector(`[data-stage=${page}]`));
  if(page==='home')scrolled();else G?.setMode(page==='panel'?'panel':'school-'+role);
- if(first!==true)scrollTo(0,0);G?.poke()}
+ if(first!==true)scrollTo(0,0);G?.poke();phone?.postMessage(page)}
 addEventListener('hashchange',route);addEventListener('scroll',scrolled,{passive:true});addEventListener('resize',scrolled);
 const start=d=>{if(d&&Array.isArray(d.schools)){S={...S,...d};G?.sync(false)}route(true)};
 start(window.claude?.hot?.data);window.claude?.hot?.ready?.(start);

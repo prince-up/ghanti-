@@ -13,6 +13,10 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000. Internet is needed: Three.js 0.149.0 loads from jsDelivr and the Anek Latin font from Google Fonts.
 
+## Run it on a phone
+
+The `mobile` folder is an Expo app for Expo Go. See [mobile/README.md](mobile/README.md).
+
 ## Screens
 
 | Address | Screen |

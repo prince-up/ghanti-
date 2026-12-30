@@ -7,9 +7,11 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ghanti.schoolapp"
     },
     "android": {
+      "package": "com.ghanti.schoolapp",
       "adaptiveIcon": {
         "backgroundColor": "#ffc21a",
         "foregroundImage": "./assets/android-icon-foreground.png"

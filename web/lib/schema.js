@@ -141,4 +141,184 @@ export const MIGRATIONS = [
     USING (id = nullif(current_setting('app.school', true), '')::int)
     WITH CHECK (id = nullif(current_setting('app.school', true), '')::int);
   `,
+  (() => {
+    const TENANT_V2 = [
+      'routes',
+      'timetable',
+      'subject_attendance',
+      'exams',
+      'exam_marks',
+      'leaves',
+      'certificates',
+      'books',
+      'book_issues',
+      'notifications',
+    ];
+    return `
+    DO $$ DECLARE r record; BEGIN
+      FOR r IN SELECT conname FROM pg_constraint WHERE conrelid = 'users'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%role%' LOOP
+        EXECUTE format('ALTER TABLE users DROP CONSTRAINT %I', r.conname);
+      END LOOP;
+    END $$;
+    ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('owner','principal','teacher','accountant','parent','student','driver','librarian'));
+
+    ALTER TABLE schools ADD COLUMN last_cert integer NOT NULL DEFAULT 0;
+
+    CREATE TABLE routes (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      name text NOT NULL,
+      bus_no text NOT NULL,
+      driver_id integer,
+      stops text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'Parked' CHECK (status IN ('Parked','On route','Reached school','Completed')),
+      note text NOT NULL DEFAULT '',
+      updated_at timestamptz NOT NULL DEFAULT now(),
+      UNIQUE (school_id, name),
+      UNIQUE (school_id, id),
+      FOREIGN KEY (school_id, driver_id) REFERENCES users(school_id, id)
+    );
+
+    ALTER TABLE students ADD COLUMN student_user_id integer;
+    ALTER TABLE students ADD COLUMN route_id integer;
+    ALTER TABLE students ADD COLUMN stop_name text NOT NULL DEFAULT '';
+    ALTER TABLE students ADD FOREIGN KEY (school_id, student_user_id) REFERENCES users(school_id, id);
+    ALTER TABLE students ADD FOREIGN KEY (school_id, route_id) REFERENCES routes(school_id, id);
+    CREATE UNIQUE INDEX students_user_unique ON students (student_user_id) WHERE student_user_id IS NOT NULL;
+    CREATE INDEX ON students (route_id);
+
+    CREATE TABLE timetable (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      class_id integer NOT NULL,
+      day_of_week text NOT NULL CHECK (day_of_week IN ('Mon','Tue','Wed','Thu','Fri','Sat')),
+      period_no integer NOT NULL CHECK (period_no BETWEEN 1 AND 12),
+      start_time text NOT NULL,
+      end_time text NOT NULL,
+      subject text NOT NULL,
+      teacher_id integer,
+      UNIQUE (class_id, day_of_week, period_no),
+      FOREIGN KEY (school_id, class_id) REFERENCES classes(school_id, id),
+      FOREIGN KEY (school_id, teacher_id) REFERENCES users(school_id, id)
+    );
+
+    CREATE TABLE subject_attendance (
+      school_id integer NOT NULL REFERENCES schools(id),
+      student_id integer NOT NULL,
+      class_id integer NOT NULL,
+      day date NOT NULL,
+      subject text NOT NULL,
+      period_no integer NOT NULL CHECK (period_no BETWEEN 1 AND 12),
+      present boolean NOT NULL,
+      marked_by integer NOT NULL REFERENCES users(id),
+      marked_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (student_id, day, subject, period_no),
+      FOREIGN KEY (school_id, student_id) REFERENCES students(school_id, id),
+      FOREIGN KEY (school_id, class_id) REFERENCES classes(school_id, id)
+    );
+    CREATE INDEX ON subject_attendance (class_id, day);
+
+    CREATE TABLE exams (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      class_id integer NOT NULL,
+      title text NOT NULL,
+      exam_date date NOT NULL,
+      max_marks integer NOT NULL DEFAULT 100 CHECK (max_marks > 0),
+      created_by integer NOT NULL REFERENCES users(id),
+      UNIQUE (school_id, id),
+      UNIQUE (class_id, title),
+      FOREIGN KEY (school_id, class_id) REFERENCES classes(school_id, id)
+    );
+
+    CREATE TABLE exam_marks (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      exam_id integer NOT NULL,
+      student_id integer NOT NULL,
+      subject text NOT NULL,
+      marks integer NOT NULL CHECK (marks >= 0),
+      max_marks integer NOT NULL CHECK (max_marks > 0),
+      entered_by integer NOT NULL REFERENCES users(id),
+      UNIQUE (exam_id, student_id, subject),
+      FOREIGN KEY (school_id, exam_id) REFERENCES exams(school_id, id) ON DELETE CASCADE,
+      FOREIGN KEY (school_id, student_id) REFERENCES students(school_id, id)
+    );
+
+    CREATE TABLE leaves (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      student_id integer NOT NULL,
+      from_day date NOT NULL,
+      to_day date NOT NULL,
+      reason text NOT NULL,
+      status text NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending','Approved','Rejected')),
+      by_user_id integer NOT NULL REFERENCES users(id),
+      reviewed_by integer REFERENCES users(id),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      FOREIGN KEY (school_id, student_id) REFERENCES students(school_id, id)
+    );
+
+    CREATE TABLE certificates (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      student_id integer NOT NULL,
+      kind text NOT NULL CHECK (kind IN ('Bonafide','TC')),
+      reason text NOT NULL,
+      status text NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending','Issued','Rejected')),
+      cert_no integer,
+      by_user_id integer NOT NULL REFERENCES users(id),
+      reviewed_by integer REFERENCES users(id),
+      created_at timestamptz NOT NULL DEFAULT now(),
+      FOREIGN KEY (school_id, student_id) REFERENCES students(school_id, id)
+    );
+
+    CREATE TABLE books (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      title text NOT NULL,
+      author text NOT NULL,
+      isbn text NOT NULL DEFAULT '',
+      copies integer NOT NULL DEFAULT 1 CHECK (copies >= 0),
+      UNIQUE (school_id, id)
+    );
+
+    CREATE TABLE book_issues (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      book_id integer NOT NULL,
+      student_id integer NOT NULL,
+      issued_on date NOT NULL,
+      due_on date NOT NULL,
+      returned_on date,
+      issued_by integer NOT NULL REFERENCES users(id),
+      FOREIGN KEY (school_id, book_id) REFERENCES books(school_id, id),
+      FOREIGN KEY (school_id, student_id) REFERENCES students(school_id, id)
+    );
+    CREATE INDEX ON book_issues (student_id, returned_on);
+
+    CREATE TABLE notifications (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      user_id integer NOT NULL,
+      title text NOT NULL,
+      body text NOT NULL,
+      kind text NOT NULL DEFAULT 'Info',
+      read boolean NOT NULL DEFAULT false,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      FOREIGN KEY (school_id, user_id) REFERENCES users(school_id, id)
+    );
+    CREATE INDEX ON notifications (user_id, id DESC);
+
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ${TENANT_V2.join(', ')} TO ghanti_school;
+    GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ghanti_school;
+
+    ${TENANT_V2.map(
+      (t) => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY own_school ON ${t} TO ghanti_school
+      USING (school_id = nullif(current_setting('app.school', true), '')::int)
+      WITH CHECK (school_id = nullif(current_setting('app.school', true), '')::int);`,
+    ).join('\n    ')}
+    `;
+  })(),
 ];

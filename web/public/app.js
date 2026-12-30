@@ -51,20 +51,124 @@ function ring() {
 const js = (o) => esc(JSON.stringify(o));
 const field = (label, name, attrs = '', id = name) => `<label for="f-${id}">${label}<input id="f-${id}" name="${name}" ${/required|optional/.test(attrs) ? attrs.replace('optional', '') : attrs + ' required'}></label>`;
 const choose = (label, name, list, now, id = name) => `<label for="f-${id}">${label}<select id="f-${id}" name="${name}">${list.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(now ?? '') ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
-const form = (path, inside, button, { body = {}, ok = '' } = {}) => `<form data-post="${path}" data-body="${js(body)}" data-ok="${esc(ok)}">${inside}<p class="err" role="alert" hidden></p><button class="main">${button}</button></form>`;
+const form = (path, inside, button, { body = {}, ok = '', extra = '' } = {}) => `<form data-post="${path}" data-body="${js(body)}" data-ok="${esc(ok)}" ${extra}>${inside}<p class="err" role="alert" hidden></p><button class="main">${button}</button></form>`;
 const act = (label, path, body, { ok = '', sure = '', cls = '', undo = '' } = {}) => `<button type="button" class="${cls}" data-post="${path}" data-body="${js(body)}" data-ok="${esc(ok)}" data-sure="${esc(sure)}" data-undo="${undo}">${label}</button>`;
 const fold = (id, title, inside) => `<details data-id="${id}" ${ui.open.has(id) ? 'open' : ''}><summary>${title}</summary>${inside}</details>`;
 const LOGIN = 'maxlength="100" autocapitalize="none" autocomplete="off" spellcheck="false"';
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const ROUTE_STATES = ['Parked', 'On route', 'Reached school', 'Completed'];
 const notices = (list) => list.length ? `<ul class="list">${list.map((n) => `<li><span><strong>${n.kind}${n.class ? ' for ' + esc(n.class) : ' for everyone'}</strong><br>${esc(n.body)}<br><small>${esc(n.by)}, ${day(n.day)}</small></span></li>`).join('')}</ul>` : '<p>Nothing here yet.</p>';
 const loginsBox = () => !ui.logins ? '' : `<div class="ask"><h3>Write these down now</h3><p>First passwords are shown only once. Each person picks a new one when they sign in.</p><ul>${ui.logins.map((l) => `<li>${esc(l.name)}<br>Login <code>${esc(l.login)}</code><br>Password <code>${esc(l.password)}</code></li>`).join('')}</ul><div class="row"><button class="main" data-do="copy">Copy all</button><button data-do="noted">I have saved them</button></div></div>`;
+const initials = (n) => String(n || 'G').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'G';
+const gradeOf = (pct) => pct >= 90 ? 'A+' : pct >= 80 ? 'A' : pct >= 70 ? 'B' : pct >= 60 ? 'C' : pct >= 40 ? 'D' : 'F';
+
+function openPrint(html) { $('print-body').innerHTML = html; $('print-sheet').hidden = false; }
+$('print-close').onclick = () => ($('print-sheet').hidden = true);
+$('print-now').onclick = () => window.print();
+
+const receiptDoc = (p) => `
+  <p style="font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red)">Official Fee Receipt</p>
+  <h2>${esc(D.me.school)}</h2>
+  <p class="note">Receipt #${p.receipt} &bull; Date: ${day(p.day)}</p>
+  <dl class="sums" style="margin-top:18px">
+    <dt>Student</dt><dd>${esc(p.student || p.name || '')}${p.class ? ` (${esc(p.class)})` : ''}</dd>
+    <dt>Fee</dt><dd>${esc(p.title)}</dd>
+    <dt>Payment Mode</dt><dd>${esc(p.method)}</dd>
+    <dt>Amount Paid</dt><dd>${rs(p.amount)}</dd>
+    ${p.by ? `<dt>Recorded By</dt><dd>${esc(p.by)}</dd>` : ''}
+  </dl>
+  <p class="note" style="margin-top:16px">Generated digitally by Ghanti School App. No physical signature required.</p>`;
+
+const reportDoc = (exam, student, marks) => {
+  const got = marks.reduce((a, m) => a + m.marks, 0), max = marks.reduce((a, m) => a + m.max_marks, 0);
+  const pct = max ? Math.round((got / max) * 1000) / 10 : 0;
+  return `
+    <p style="font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red)">Report Card</p>
+    <h2>${esc(D.me.school)}</h2>
+    <p class="note">${esc(exam.title)} &bull; ${day(exam.exam_date)}</p>
+    <dl class="sums" style="margin-top:14px">
+      <dt>Student</dt><dd>${esc(student.name)}</dd>
+      <dt>Class &amp; Roll</dt><dd>${esc(student.class || exam.class || '')}, Roll ${student.roll}</dd>
+    </dl>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Subject</th><th>Marks</th><th>Max</th><th>Grade</th></tr></thead><tbody>
+      ${marks.map((m) => `<tr><td>${esc(m.subject)}</td><td>${m.marks}</td><td>${m.max_marks}</td><td>${gradeOf(m.max_marks ? (m.marks / m.max_marks) * 100 : 0)}</td></tr>`).join('')}
+      <tr><th>Total</th><th>${got}</th><th>${max}</th><th>${pct}% (${gradeOf(pct)})</th></tr>
+    </tbody></table></div>
+    <p><strong>Result:</strong> ${pct >= 40 ? 'PASS' : 'NEEDS IMPROVEMENT'}</p>`;
+};
+
+const certDoc = (k, studentName, className, roll) => `
+  <p style="font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red)">${k.kind === 'TC' ? 'Transfer Certificate' : 'Bonafide Certificate'}</p>
+  <h2>${esc(D.me.school)}</h2>
+  <p class="note">Certificate No: #${k.cert_no} &bull; Issued Date: ${day(k.day)}</p>
+  <p style="margin-top:20px;font-size:19px;line-height:1.6">
+    This is to certify that <strong>${esc(studentName)}</strong> (Roll No. <strong>${roll}</strong>) is a bonafide student of class <strong>${esc(className)}</strong> at <strong>${esc(D.me.school)}</strong>.
+  </p>
+  <p style="margin-top:12px"><strong>Purpose:</strong> ${esc(k.reason)}</p>
+  <p class="note" style="margin-top:28px">Authorized digitally by Principal, ${esc(D.me.school)}.</p>`;
+
+const idCardHtml = (s, printable = false) => `
+  <div class="idcard">
+    <div class="idcard-head"><strong>${esc(D.me.school)}</strong><span class="pill" style="background:var(--bus);color:var(--ink);border-color:var(--bus)">ID: GH-${s.id}</span></div>
+    <div class="idcard-body">
+      <div class="avatar">${esc(initials(s.name))}</div>
+      <div>
+        <h3>${esc(s.name)}</h3>
+        <p>${esc(s.class)} &bull; Roll No. ${s.roll}</p>
+        ${s.parent_name ? `<small>Parent: ${esc(s.parent_name)}${s.parent_phone ? ' (' + esc(s.parent_phone) + ')' : ''}</small><br>` : ''}
+        ${s.route_name ? `<small>Bus: ${esc(s.route_name)} (${esc(s.bus_no)})${s.stop_name ? ' &bull; ' + esc(s.stop_name) : ''}</small>` : ''}
+      </div>
+    </div>
+  </div>${printable ? '' : `<button type="button" data-print="idcard" data-payload="${js(s)}" style="margin-bottom:18px">Print / Save ID Card (PDF)</button>`}`;
+
+const timetableBlock = (rows, canEdit = false, teachers = [], classes = []) => {
+  const byDay = DAYS.map((d) => [d, rows.filter((r) => r.day_of_week === d)]).filter(([, list]) => list.length);
+  return `
+    ${canEdit && classes.length ? fold('tt', 'Add or update period', form('timetable/save',
+      `<div class="two">${choose('Class', 'class', classes.map((c) => [c.id, c.name]), ui.cls || classes[0]?.id)}${choose('Day', 'day_of_week', DAYS.map((d) => [d, d]))}</div>` +
+      `<div class="two">${field('Period #', 'period_no', 'type="number" min="1" max="12" value="1"')}${field('Subject', 'subject', 'maxlength="50" placeholder="Mathematics"')}</div>` +
+      `<div class="two">${field('Start', 'start_time', 'maxlength="12" placeholder="09:00"')}${field('End', 'end_time', 'maxlength="12" placeholder="09:45"')}</div>` +
+      (teachers.length ? choose('Teacher', 'teacher', [['', 'Any / Self'], ...teachers.map((t) => [t.id, t.name])]) : ''),
+      'Save period', { ok: 'Timetable saved' })) : ''}
+    ${byDay.length ? byDay.map(([d, list]) => `
+      <h3 style="margin-top:18px">${d}</h3>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Period</th><th>Time</th><th>Subject</th>${canEdit ? '<th>Class</th>' : ''}<th>Teacher</th>${canEdit ? '<th></th>' : ''}</tr></thead><tbody>
+        ${list.map((r) => `<tr><td>P${r.period_no}</td><td>${esc(r.start_time)}–${esc(r.end_time)}</td><td><strong>${esc(r.subject)}</strong></td>${canEdit ? `<td>${esc(r.class)}</td>` : ''}<td>${esc(r.teacher || '—')}</td>${canEdit ? `<td>${act('Del', 'timetable/delete', { id: r.id }, { cls: 'danger', ok: 'Removed' })}</td>` : ''}</tr>`).join('')}
+      </tbody></table></div>`).join('') : '<p>No timetable periods added yet.</p>'}`;
+};
+
+const reportCardsSection = (exams, marks, studentsList, canEdit = false) => {
+  if (!exams.length) return '<p>No exams created yet.</p>';
+  return exams.map((ex) => {
+    const relevant = studentsList.filter((s) => s.class_id === ex.class_id || !s.class_id);
+    return `<div class="fact">
+      <h3>${esc(ex.title)}${ex.class ? ' (' + esc(ex.class) + ')' : ''}</h3>
+      <small>${day(ex.exam_date)} &bull; Max marks: ${ex.max_marks}</small>
+      ${relevant.map((s) => {
+        const sm = marks.filter((m) => m.exam_id === ex.id && m.student_id === s.id);
+        if (!sm.length) return canEdit ? '' : `<p class="note" style="margin-top:8px">${esc(s.name)}: Marks not uploaded yet.</p>`;
+        const got = sm.reduce((a, m) => a + m.marks, 0), max = sm.reduce((a, m) => a + m.max_marks, 0);
+        const pct = max ? Math.round((got / max) * 1000) / 10 : 0;
+        const payload = { exam: ex, student: { ...s, class: s.class || ex.class }, marks: sm };
+        return `<div style="margin-top:10px;padding:10px;border:2px solid var(--ink);background:#fff">
+          <div class="row" style="justify-content:space-between"><strong>${s.roll}. ${esc(s.name)} — ${pct}% (${gradeOf(pct)})</strong><button type="button" data-print="report" data-payload="${js(payload)}">Report Card PDF</button></div>
+          <small>${sm.map((m) => `${esc(m.subject)}: ${m.marks}/${m.max_marks}`).join(' &bull; ')}</small>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+};
 
 /* ---------- screens ---------- */
 const TABS = {
   owner: { schools: 'Schools', account: 'Password' },
-  principal: { today: 'Today', students: 'Students', staff: 'Staff', fees: 'Fees', notices: 'Notices', account: 'Password' },
-  teacher: { attendance: 'Attendance', notices: 'Homework', account: 'Password' },
-  accountant: { fees: 'Fees', account: 'Password' },
-  parent: { child: 'My child', notices: 'Notices', account: 'Password' },
+  principal: { today: 'Today', students: 'Students', staff: 'Staff', timetable: 'Timetable', exams: 'Exams', fees: 'Fees', campus: 'Bus & Books', requests: 'Leaves & Certs', notices: 'Notices', alerts: 'Alerts', account: 'Password' },
+  teacher: { attendance: 'Attendance', timetable: 'Timetable', exams: 'Exams', leaves: 'Leaves', notices: 'Homework', alerts: 'Alerts', account: 'Password' },
+  accountant: { fees: 'Fees', alerts: 'Alerts', account: 'Password' },
+  parent: { child: 'My child', timetable: 'Timetable', exams: 'Report Card', requests: 'Leaves & Certs', notices: 'Notices', alerts: 'Alerts', account: 'Password' },
+  student: { portal: 'My ID & Day', timetable: 'Timetable', exams: 'Report Card', sfees: 'Fees', requests: 'Leaves & Certs', notices: 'Notices', alerts: 'Alerts', account: 'Password' },
+  driver: { route: 'My Bus', notices: 'Notices', alerts: 'Alerts', account: 'Password' },
+  librarian: { library: 'Library', notices: 'Notices', alerts: 'Alerts', account: 'Password' },
 };
 const passwordForm = () => form('password', field('Current password', 'old', 'type="password" autocomplete="current-password" required') + field('New password, at least 8 characters', 'password', 'type="password" minlength="8" autocomplete="new-password" required'), 'Save new password', { ok: 'Password changed' });
 const bars = () => D.classes.filter((c) => c.asked).map((c) => ({ name: c.name, part: c.got / c.asked }));
@@ -72,6 +176,13 @@ const mine = () => ({ schools: [{ id: 1, name: D.me.school, on: true, students: 
 
 const SCREENS = {
   account: () => ({ html: `<h2>Change your password</h2>${passwordForm()}` }),
+
+  alerts() {
+    const list = D.notifications || [], unread = list.filter((n) => !n.read).length;
+    return { ...mine(), html: `<h2>Alerts ${unread ? `(${unread} new)` : ''}</h2>
+      ${unread ? `<div style="margin-bottom:14px">${act('Mark all as read', 'notifications/read', {}, { cls: 'main', ok: 'All caught up' })}</div>` : ''}
+      ${list.length ? `<ul class="list">${list.map((n) => `<li class="${n.read ? '' : 'unread'}"><span><strong>${esc(n.kind)}: ${esc(n.title)}</strong><br>${esc(n.body)}<br><small>${esc(n.at)}</small></span>${n.read ? '' : '<span class="pill due">New</span>'}</li>`).join('')}</ul>` : '<p>No notifications yet.</p>'}` };
+  },
 
   schools() {
     const s = D.schools.find((x) => x.id === ui.school);
@@ -94,8 +205,11 @@ const SCREENS = {
 
   today() {
     const got = D.classes.reduce((a, c) => a + c.got, 0), asked = D.classes.reduce((a, c) => a + c.asked, 0);
+    const pendingLeaves = (D.leaves || []).filter((l) => l.status === 'Pending').length;
+    const pendingCerts = (D.certificates || []).filter((k) => k.status === 'Pending').length;
     return { ...(asked ? { stage: 'bars', bars: bars() } : mine()), html: `${D.access === 'asked' ? `<div class="ask"><h3>Ghanti’s owner asks to view your student names</h3><p>Say no if you did not ask for help.</p><div class="row">${act('Allow', 'access', { value: true }, { cls: 'main', ok: 'Access allowed' })}${act('Say no', 'access', { value: false }, { ok: 'Access refused' })}</div></div>` : D.access === 'yes' ? `<div class="ask"><h3>Ghanti’s owner can view your student names</h3><p>${D.last_look ? 'Last viewed ' + day(D.last_look) + ' at ' + D.last_look.slice(11) + '.' : 'Not viewed yet.'}</p><div class="row">${act('Stop access', 'access', { value: false }, { ok: 'Access stopped' })}</div></div>` : ''}
       <h2>${day(D.today)}</h2>${D.classes.length ? `<ul class="list">${D.classes.map((c) => `<li><span>${esc(c.name)}<br><small>${!c.students ? 'No students yet' : !c.teacher_id ? 'No teacher yet' : c.marked ? `${c.marked - c.absent} of ${c.marked} present` : 'Attendance not sent yet'}</small></span>${c.marked ? (c.absent ? `<span class="pill due">${c.absent} absent</span>` : '<span class="pill">All present</span>') : ''}</li>`).join('')}</ul>` : '<p>Start in Students: add a class, then its children. After that, add teachers in Staff.</p><a class="btn main" href="#app-students" style="margin-top:16px">Add the first class</a>'}
+      ${pendingLeaves || pendingCerts ? `<div class="fact"><h3>Pending requests</h3><p>${pendingLeaves} leave(s), ${pendingCerts} certificate(s). <a href="#app-requests">Review now</a></p></div>` : ''}
       ${asked ? `<div class="fact"><h3>Fees</h3><span class="big">${rs(got)}</span>received of ${rs(asked)}. The pencils show each class.</div>` : ''}` };
   },
 
@@ -103,17 +217,62 @@ const SCREENS = {
     const c = D.classes.find((x) => x.id === ui.cls) || D.classes[0];
     const teachers = D.staff.filter((t) => t.role === 'teacher' && t.active);
     const list = c ? D.students.filter((s) => s.class_id === c.id) : [];
+    const routes = D.routes || [];
     return { ...(list.length ? { stage: 'room', room: { title: c.name, kids: list } } : mine()), html: `<h2>Students</h2>
       ${D.classes.length ? choose('Class', '', D.classes.map((x) => [x.id, `${x.name}, ${x.students} students`]), c.id, 'cls') + `<div style="height:12px"></div>` + choose('Class teacher', '', [['', teachers.length ? 'No one yet' : 'Add a teacher in Staff first'], ...teachers.map((t) => [t.id, t.name])], c.teacher_id, 'teacher') : ''}
       <div style="height:14px"></div>
       ${fold('class', 'Add a class', form('classes/add', field('Class name', 'name', 'maxlength="20" placeholder="5B"', 'cname'), 'Add class', { ok: 'Class added' }))}
       ${c ? fold('one', `Add a student to ${esc(c.name)}`, form('students/add', `<div class="two">${field('Roll number', 'roll', 'type="number" min="1" max="9999" inputmode="numeric"')}${field('Student’s name', 'name', 'maxlength="80"', 'sname')}</div>` + field('Parent’s name', 'parent', 'maxlength="80"') + field('Parent’s mobile number', 'phone', LOGIN + ' inputmode="tel"'), 'Add student', { body: { class: c.id }, ok: 'Student added' }))
         + fold('many', `Paste many students into ${esc(c.name)}`, form('students/import', '<p class="note">One child on each line, copied from Excel or typed with commas: roll number, student, parent, parent’s mobile.</p><label for="f-lines">Students<textarea id="f-lines" name="lines" required placeholder="1, Student name, Parent name, 10-digit mobile"></textarea></label>', 'Add them all', { body: { class: c.id }, ok: 'Students added' })) : ''}
-      <ul class="list">${list.map((s) => `<li><span>${s.roll}. ${esc(s.name)}<br><small>${esc(s.parent)}, ${esc(s.phone)}</small></span>${ui.kid === s.id ? `<div class="row">${act('New password for parent', 'users/reset', { id: s.parent_id }, { sure: 'Yes, replace it' })}${act('Remove', 'students/remove', { id: s.id }, { cls: 'danger', ok: s.name + ' removed', undo: 'students/back' })}</div>` : `<button data-kid="${s.id}">More</button>`}</li>`).join('')}</ul>` };
+      ${D.classes.length > 1 && list.length ? fold('promote', `Promote ${esc(c.name)} to next class`, form('students/promote', choose('Move to class', 'to_class', D.classes.filter((x) => x.id !== c.id).map((x) => [x.id, x.name])) + `<label class="checkrow"><input type="checkbox" name="renumber" checked>Auto-renumber if roll numbers clash</label>`, `Promote all ${list.length} students`, { body: { from_class: c.id }, ok: 'Students promoted' })) : ''}
+      <ul class="list">${list.map((s) => `<li><span>${s.roll}. ${esc(s.name)}<br><small>${esc(s.parent)}, ${esc(s.phone)}${s.student_login ? ' &bull; Student ID: ' + esc(s.student_login) : ''}${s.route_name ? ' &bull; Bus: ' + esc(s.route_name) : ''}</small></span>${ui.kid === s.id ? `<div class="row">
+        ${s.student_user_id ? act('Reset student login', 'users/reset', { id: s.student_user_id }, { sure: 'Yes, replace student password' }) : `<button type="button" data-slogin="${s.id}">Make student login</button>`}
+        ${routes.length ? `<button type="button" data-sroute="${s.id}">Assign bus</button>` : ''}
+        ${act('New password for parent', 'users/reset', { id: s.parent_id }, { sure: 'Yes, replace it' })}
+        ${act('Remove', 'students/remove', { id: s.id }, { cls: 'danger', ok: s.name + ' removed', undo: 'students/back' })}
+      </div>
+      ${ui.slogin === s.id ? form('students/login', field('Student mobile number or email', 'login', LOGIN), 'Create Student Login', { body: { id: s.id }, ok: 'Student login created' }) : ''}
+      ${ui.sroute === s.id ? form('students/route', choose('Bus route', 'route', [['', 'No bus'], ...routes.map((r) => [r.id, `${r.name} (${r.bus_no})`])], s.route_id) + field('Stop name', 'stop', `maxlength="60" value="${esc(s.stop_name || '')}" optional`), 'Save bus', { body: { id: s.id }, ok: 'Bus updated' }) : ''}` : `<button data-kid="${s.id}">More</button>`}</li>`).join('')}</ul>` };
   },
 
-  staff: () => ({ ...mine(), html: `<h2>Staff</h2>${fold('staff', 'Add a teacher or accountant', form('staff/add', field('Name', 'name', 'maxlength="80"') + field('Mobile number or email', 'login', LOGIN) + choose('Work', 'role', [['teacher', 'Teacher'], ['accountant', 'Accountant']]), 'Add person', { ok: 'Person added' }))}
-      <ul class="list">${D.staff.map((p) => { const has = D.classes.filter((c) => c.teacher_id === p.id).map((c) => c.name).join(', '); return `<li><span>${esc(p.name)}<br><small>${p.role === 'teacher' ? 'Teacher' + (has ? ' of ' + esc(has) : ', no class yet') : 'Accountant'}, ${esc(p.login)}</small></span>${p.active ? '' : '<span class="pill stop">Left</span>'}${ui.kid === p.id ? `<div class="row">${act('New password', 'users/reset', { id: p.id }, { sure: 'Yes, replace it' })}${p.active ? act('Stop their login', 'staff/on', { id: p.id, value: false }, { cls: 'danger', sure: 'Yes, stop it', ok: 'Login stopped' }) : act('Allow login again', 'staff/on', { id: p.id, value: true }, { ok: 'Login works again' })}</div>` : `<button data-kid="${p.id}">More</button>`}</li>`; }).join('') || '<li>No staff yet.</li>'}</ul>` }),
+  staff: () => ({ ...mine(), html: `<h2>Staff</h2>${fold('staff', 'Add teacher, accountant, driver or librarian', form('staff/add', field('Name', 'name', 'maxlength="80"') + field('Mobile number or email', 'login', LOGIN) + choose('Role', 'role', [['teacher', 'Teacher'], ['accountant', 'Accountant'], ['driver', 'Bus Driver'], ['librarian', 'Librarian']]), 'Add person', { ok: 'Person added' }))}
+      <ul class="list">${D.staff.map((p) => { const has = D.classes.filter((c) => c.teacher_id === p.id).map((c) => c.name).join(', '); const label = p.role === 'teacher' ? 'Teacher' + (has ? ' of ' + esc(has) : ', no class yet') : p.role[0].toUpperCase() + p.role.slice(1); return `<li><span>${esc(p.name)}<br><small>${label}, ${esc(p.login)}</small></span>${p.active ? '' : '<span class="pill stop">Left</span>'}${ui.kid === p.id ? `<div class="row">${act('New password', 'users/reset', { id: p.id }, { sure: 'Yes, replace it' })}${p.active ? act('Stop their login', 'staff/on', { id: p.id, value: false }, { cls: 'danger', sure: 'Yes, stop it', ok: 'Login stopped' }) : act('Allow login again', 'staff/on', { id: p.id, value: true }, { ok: 'Login works again' })}</div>` : `<button data-kid="${p.id}">More</button>`}</li>`; }).join('') || '<li>No staff yet.</li>'}</ul>` }),
+
+  timetable() {
+    const role = D.me.role;
+    if (role === 'principal' || role === 'teacher') {
+      const teachers = role === 'principal' ? D.staff.filter((t) => t.role === 'teacher' && t.active) : [];
+      return { ...mine(), html: `<h2>Timetable</h2>${timetableBlock(D.timetable || [], true, teachers, D.classes)}` };
+    }
+    if (role === 'parent') {
+      return { ...mine(), html: `<h2>Class Timetable</h2>${D.children.map((k) => `<h3>${esc(k.name)} (${esc(k.class)})</h3>${timetableBlock((D.timetable || []).filter((t) => t.class_id === k.class_id))}`).join('') || '<p>No child linked.</p>'}` };
+    }
+    return { ...mine(), html: `<h2>My Timetable</h2>${D.student ? timetableBlock(D.timetable || []) : '<p>Student profile not linked yet.</p>'}` };
+  },
+
+  exams() {
+    const role = D.me.role;
+    if (role === 'principal' || role === 'teacher') {
+      const c = D.classes.find((x) => x.id === ui.cls) || D.classes[0];
+      const classExams = (D.exams || []).filter((e) => !c || e.class_id === c.id);
+      const selExam = classExams.find((e) => e.id === ui.exam) || classExams[0];
+      const classStudents = selExam ? D.students.filter((s) => s.class_id === selExam.class_id) : [];
+      return { ...mine(), html: `<h2>Exams &amp; Report Cards</h2>
+        ${D.classes.length ? fold('exam', 'Create an exam', form('exams/add', choose('Class', 'class', D.classes.map((x) => [x.id, x.name]), c?.id) + field('Exam name', 'title', 'maxlength="60" placeholder="Mid-Term 2026"') + `<div class="two">${field('Date', 'exam_date', 'type="date"')}${field('Max marks', 'max_marks', 'type="number" min="1" max="1000" value="100"')}</div>`, 'Create exam', { ok: 'Exam created' })) : '<p>Add a class first.</p>'}
+        ${classExams.length ? fold('marks', 'Enter subject marks', `
+          ${choose('Exam', '', classExams.map((e) => [e.id, `${e.title} (${e.class})`]), selExam?.id, 'exam')}
+          ${selExam && classStudents.length ? form('exams/marks',
+            `<div class="two">${field('Subject', 'subject', 'maxlength="50" placeholder="Science"')}${field('Max marks', 'max_marks', `type="number" min="1" max="1000" value="${selExam.max_marks}"`)}</div>` +
+            `<div class="stack2">${classStudents.map((s) => `<label>${s.roll}. ${esc(s.name)}<input type="number" min="0" max="1000" required data-mark-student="${s.id}" placeholder="Marks"></label>`).join('')}</div>`,
+            'Save marks', { body: { exam: selExam.id }, ok: 'Marks saved', extra: 'data-marks-form="1"' }) : '<p>No students in this class yet.</p>'}
+        `) : ''}
+        ${reportCardsSection(D.exams || [], D.exam_marks || [], D.students, true)}` };
+    }
+    if (role === 'parent') {
+      return { ...mine(), html: `<h2>Report Cards</h2>${D.children.map((k) => `<h3>${esc(k.name)} (${esc(k.class)})</h3>${reportCardsSection((D.exams || []).filter((e) => e.class_id === k.class_id), D.exam_marks || [], [k])}`).join('') || '<p>No child linked.</p>'}` };
+    }
+    return { ...mine(), html: `<h2>My Report Card</h2>${D.student ? reportCardsSection(D.exams || [], D.exam_marks || [], [D.student]) : '<p>Student profile not linked yet.</p>'}` };
+  },
 
   fees() {
     const got = D.classes.reduce((a, c) => a + c.got, 0), asked = D.classes.reduce((a, c) => a + c.asked, 0), q = ui.q.toLowerCase();
@@ -122,34 +281,152 @@ const SCREENS = {
       ${D.students.length ? fold('fee', 'Add a fee', form('fees/add', field('Fee name', 'title', 'maxlength="40" placeholder="Term 1"') + `<div class="two">${field('Amount for each student, ₹', 'amount', 'type="number" min="1" max="10000000" inputmode="numeric"')}${field('Last date', 'due_on', 'type="date"')}</div>` + choose('For', 'class', [['', 'The whole school'], ...D.classes.map((c) => [c.id, c.name])]), 'Add fee', { ok: 'Fee added' })) : ''}
       ${D.dues.length ? '<h2>Still due</h2>' + field('Find a student', 'q', `type="search" data-find placeholder="Name, class or fee" value="${esc(ui.q)}" optional`) : asked ? '<h2>Everyone has paid</h2>' : ''}
       <ul class="list">${dues.slice(0, 100).map((d) => `<li><span>${esc(d.name)}, ${esc(d.class)}<br><small>${esc(d.title)}, ${rs(d.amount - d.paid)} left, last date ${day(d.due_on)}</small></span>${d.due_on < today() ? '<span class="pill due">Late</span>' : ''}${ui.pay === d.id ? form('payments/add', `<div class="two">${field('Amount, ₹', 'amount', `type="number" min="1" max="${d.amount - d.paid}" value="${d.amount - d.paid}" inputmode="numeric"`, 'pay')}${choose('Paid by', 'method', ['Cash', 'UPI', 'Cheque', 'Bank transfer'].map((m) => [m, m]))}</div>`, 'Record payment', { body: { fee: d.id } }) : `<button data-pay="${d.id}">Take payment</button>`}</li>`).join('')}</ul>${dues.length > 100 ? `<p class="note" style="margin-top:12px">Showing 100 of ${num(dues.length)}. Search to find the rest.</p>` : ''}
-      ${D.payments.length ? `<h2>Latest receipts</h2><ul class="list">${D.payments.map((p) => `<li><span>Receipt ${p.receipt}, ${rs(p.amount)}<br><small>${esc(p.name)}, ${esc(p.title)}, ${p.method}, ${day(p.day)}, taken by ${esc(p.by)}</small></span>${p.cancelled ? '<span class="pill stop">Cancelled</span>' : D.me.role === 'principal' ? act('Cancel', 'payments/cancel', { id: p.id }, { cls: 'danger', sure: 'Yes, cancel it', ok: 'Receipt cancelled' }) : ''}</li>`).join('')}</ul>` : ''}` };
+      ${D.payments.length ? `<h2>Latest receipts</h2><ul class="list">${D.payments.map((p) => `<li><span>Receipt ${p.receipt}, ${rs(p.amount)}<br><small>${esc(p.name)}, ${esc(p.title)}, ${p.method}, ${day(p.day)}, taken by ${esc(p.by)}</small></span>${p.cancelled ? '<span class="pill stop">Cancelled</span>' : `<button type="button" data-print="receipt" data-payload="${js(p)}">Receipt PDF</button>` + (D.me.role === 'principal' ? act('Cancel', 'payments/cancel', { id: p.id }, { cls: 'danger', sure: 'Yes, cancel it', ok: 'Receipt cancelled' }) : '')}</li>`).join('')}</ul>` : ''}` };
+  },
+
+  sfees() {
+    if (!D.student) return { ...mine(), html: '<h2>No student linked</h2><p>Ask the school office to link your login.</p>' };
+    const fees = D.fees || [], left = fees.reduce((a, f) => a + f.amount - f.paid, 0), got = D.payments || [];
+    return { ...mine(), html: `<h2>My Fees</h2>
+      <div class="fact"><span class="big">${left ? rs(left) + ' due' : fees.length ? 'All paid' : 'No fees yet'}</span></div>
+      ${fees.filter((f) => f.paid < f.amount).map((f) => `<div class="fact">
+        <strong>${esc(f.title)}</strong> — ${rs(f.amount - f.paid)} due by ${day(f.due_on)}
+        ${ui.payOnline === f.id
+          ? form('payments/online', `<div class="two">${field('Amount, ₹', 'amount', `type="number" min="1" max="${f.amount - f.paid}" value="${f.amount - f.paid}"`)}${choose('Pay via', 'method', [['UPI', 'UPI / QR (Instant)'], ['NetBanking', 'NetBanking / Card']])}</div>`, 'Pay Now', { body: { fee: f.id }, ok: 'Payment successful!' })
+          : `<div style="margin-top:8px"><button type="button" class="main" data-payonline="${f.id}">Pay Online (UPI)</button></div>`}
+      </div>`).join('')}
+      ${got.length ? `<h2>Payment Receipts</h2><ul class="list">${got.map((p) => `<li><span>Receipt #${p.receipt}, ${rs(p.amount)}<br><small>${esc(p.title)}, ${p.method}, ${day(p.day)}</small></span><button type="button" data-print="receipt" data-payload="${js({ ...p, student: D.student.name, class: D.student.class })}">Receipt PDF</button></li>`).join('')}</ul>` : ''}` };
+  },
+
+  campus() {
+    const drivers = D.staff.filter((s) => s.role === 'driver' && s.active);
+    const routes = D.routes || [], books = D.books || [], issues = D.book_issues || [];
+    return { ...mine(), html: `<h2>School Bus Routes</h2>
+      ${fold('route', 'Add a bus route', form('routes/add', `<div class="two">${field('Route name', 'name', 'maxlength="50" placeholder="Route 1 - North"')}${field('Bus number', 'bus_no', 'maxlength="25" placeholder="UP78 AB 1234"')}</div>` + field('Stops (comma separated)', 'stops', 'maxlength="300" placeholder="Station, Civil Lines, School" optional') + (drivers.length ? choose('Driver', 'driver', [['', 'Assign later'], ...drivers.map((d) => [d.id, d.name])]) : ''), 'Add route', { ok: 'Route added' }))}
+      <ul class="list">${routes.map((r) => `<li><span><strong>${esc(r.name)}</strong> (${esc(r.bus_no)})<br><small>Driver: ${esc(r.driver || 'Unassigned')} &bull; Riders: ${r.riders}${r.stops ? '<br>Stops: ' + esc(r.stops) : ''}</small></span><span class="pill ${r.status === 'On route' ? 'due' : ''}">${esc(r.status)}</span>
+      <div class="row">${ROUTE_STATES.map((st) => act(st, 'routes/status', { id: r.id, status: st }, { cls: r.status === st ? 'main' : '', ok: 'Bus status updated' })).join('')}</div></li>`).join('') || '<li>No bus routes yet.</li>'}</ul>
+      <h2>Library</h2>
+      ${fold('book', 'Add a book', form('books/add', field('Title', 'title', 'maxlength="100"') + `<div class="two">${field('Author', 'author', 'maxlength="80"')}${field('Copies', 'copies', 'type="number" min="1" max="500" value="1"')}</div>` + field('ISBN (optional)', 'isbn', 'maxlength="30" optional'), 'Add book', { ok: 'Book added' }))}
+      ${books.length && D.students.length ? fold('issue', 'Issue a book to student', form('books/issue', choose('Book', 'book', books.filter((b) => b.copies > b.out_count).map((b) => [b.id, `${b.title} (${b.copies - b.out_count} left)`])) + choose('Student', 'student', D.students.map((s) => [s.id, `${s.name} (Roll ${s.roll})`])) + field('Due date', 'due_on', 'type="date"'), 'Issue book', { ok: 'Book issued' })) : ''}
+      <ul class="list">${issues.map((i) => `<li><span><strong>${esc(i.title)}</strong> &rarr; ${esc(i.student)} (${esc(i.class)})<br><small>Issued ${day(i.issued_on)} &bull; Due ${day(i.due_on)}${i.returned_on ? ' &bull; Returned ' + day(i.returned_on) : ''}</small></span>${i.returned_on ? '<span class="pill">Returned</span>' : act('Mark returned', 'books/return', { id: i.id }, { cls: 'main', ok: 'Book returned' })}</li>`).join('') || '<li>No library issues yet.</li>'}</ul>` };
+  },
+
+  requests() {
+    const role = D.me.role;
+    const leaves = D.leaves || [], certs = D.certificates || [];
+    if (role === 'principal') {
+      return { ...mine(), html: `<h2>Leave Applications</h2>
+        <ul class="list">${leaves.map((l) => `<li><span><strong>${esc(l.student)}</strong> (${esc(l.class)})<br><small>${day(l.from_day)} to ${day(l.to_day)}: ${esc(l.reason)}</small></span><span class="pill ${l.status === 'Rejected' ? 'stop' : l.status === 'Pending' ? 'due' : ''}">${l.status}</span>${l.status === 'Pending' ? `<div class="row">${act('Approve', 'leaves/decide', { id: l.id, status: 'Approved' }, { cls: 'main', ok: 'Leave approved' })}${act('Reject', 'leaves/decide', { id: l.id, status: 'Rejected' }, { cls: 'danger', ok: 'Leave rejected' })}</div>` : ''}</li>`).join('') || '<li>No leave applications yet.</li>'}</ul>
+        <h2>Certificate Requests (Bonafide / TC)</h2>
+        <ul class="list">${certs.map((k) => `<li><span><strong>${k.kind}: ${esc(k.student)}</strong> (${esc(k.class)})<br><small>${esc(k.reason)}${k.cert_no ? ' &bull; Cert #' + k.cert_no : ''}</small></span><span class="pill ${k.status === 'Rejected' ? 'stop' : k.status === 'Pending' ? 'due' : ''}">${k.status}</span>${k.status === 'Pending' ? `<div class="row">${act('Issue Certificate', 'certificates/decide', { id: k.id, status: 'Issued' }, { cls: 'main', ok: 'Certificate issued' })}${act('Reject', 'certificates/decide', { id: k.id, status: 'Rejected' }, { cls: 'danger', ok: 'Request rejected' })}</div>` : k.status === 'Issued' ? `<button type="button" data-print="cert" data-payload="${js({ cert: k, studentName: k.student, className: k.class, roll: k.roll })}">Print PDF</button>` : ''}</li>`).join('') || '<li>No certificate requests yet.</li>'}</ul>` };
+    }
+    const kids = role === 'parent' ? D.children : (D.student ? [D.student] : []);
+    if (!kids.length) return { ...mine(), html: '<h2>No student linked</h2>' };
+    return { ...mine(), html: `<h2>Leave Applications</h2>
+      ${fold('leave', 'Apply for leave', form('leaves/apply', (role === 'parent' ? choose('Child', 'student', kids.map((k) => [k.id, k.name])) : '') + `<div class="two">${field('From', 'from_day', 'type="date"')}${field('To', 'to_day', 'type="date"')}</div>` + '<label for="f-lreason">Reason<textarea id="f-lreason" name="reason" maxlength="300" required></textarea></label>', 'Submit Leave', { ok: 'Leave sent' }))}
+      <ul class="list">${leaves.map((l) => `<li><span>${l.student ? `<strong>${esc(l.student)}</strong>: ` : ''}${day(l.from_day)} to ${day(l.to_day)}<br><small>${esc(l.reason)}</small></span><span class="pill ${l.status === 'Rejected' ? 'stop' : l.status === 'Pending' ? 'due' : ''}">${l.status}</span></li>`).join('') || '<li>No leaves applied yet.</li>'}</ul>
+      <h2>Bonafide &amp; TC Certificates</h2>
+      ${fold('cert', 'Request a certificate', form('certificates/request', (role === 'parent' ? choose('Child', 'student', kids.map((k) => [k.id, k.name])) : '') + choose('Type', 'kind', [['Bonafide', 'Bonafide Certificate'], ['TC', 'Transfer Certificate (TC)']]) + field('Purpose / Reason', 'reason', 'maxlength="250" placeholder="Scholarship / Bank / Transfer"'), 'Request Certificate', { ok: 'Request sent' }))}
+      <ul class="list">${certs.map((k) => { const st = kids.find((x) => x.id === k.student_id) || kids[0]; return `<li><span><strong>${k.kind}</strong>${k.student ? ` (${esc(k.student)})` : ''}<br><small>${esc(k.reason)}${k.cert_no ? ' &bull; Cert #' + k.cert_no : ''}</small></span><span class="pill ${k.status === 'Rejected' ? 'stop' : k.status === 'Pending' ? 'due' : ''}">${k.status}</span>${k.status === 'Issued' ? `<button type="button" data-print="cert" data-payload="${js({ cert: k, studentName: st.name, className: st.class, roll: st.roll })}">Download PDF</button>` : ''}</li>`; }).join('') || '<li>No certificate requests yet.</li>'}</ul>` };
+  },
+
+  leaves() {
+    const leaves = D.leaves || [];
+    return { ...mine(), html: `<h2>Class Leave Requests</h2>
+      <ul class="list">${leaves.map((l) => `<li><span><strong>${esc(l.student)}</strong> (${esc(l.class)}, Roll ${l.roll})<br><small>${day(l.from_day)} to ${day(l.to_day)}: ${esc(l.reason)}</small></span><span class="pill ${l.status === 'Rejected' ? 'stop' : l.status === 'Pending' ? 'due' : ''}">${l.status}</span>${l.status === 'Pending' ? `<div class="row">${act('Approve', 'leaves/decide', { id: l.id, status: 'Approved' }, { cls: 'main', ok: 'Leave approved' })}${act('Reject', 'leaves/decide', { id: l.id, status: 'Rejected' }, { cls: 'danger', ok: 'Leave rejected' })}</div>` : ''}</li>`).join('') || '<li>No leave requests for your classes.</li>'}</ul>` };
   },
 
   attendance() {
     const c = D.classes.find((x) => x.id === ui.cls) || D.classes[0];
     if (!c) return { ...mine(), html: '<h2>No class yet</h2><p>Ask the principal to make you a class teacher.</p>' };
-    const list = D.students.filter((s) => s.class_id === c.id), sent = list.length > 0 && list.every((s) => s.present !== null);
+    const list = D.students.filter((s) => s.class_id === c.id);
+    const mode = ui.attMode || 'daily';
+    if (mode === 'subject') {
+      const subAbsent = (ui.subAbsent || []).filter((x) => list.some((s) => s.id === x));
+      app.absent = subAbsent;
+      return { ...(list.length ? { stage: 'room', room: { title: c.name, kids: list } } : mine()), html: `<h2>${esc(c.name)}, ${day(D.today)}</h2>
+        <div class="seg"><button type="button" data-attmode="daily" aria-pressed="false">Daily Roll</button><button type="button" data-attmode="subject" aria-pressed="true">Subject / Lecture</button></div>
+        ${D.classes.length > 1 ? choose('Class', '', D.classes.map((x) => [x.id, x.name]), c.id, 'cls') : ''}
+        ${list.length ? `
+          <div class="two" style="margin-top:10px">${field('Subject', 'sub', `maxlength="50" placeholder="Physics" value="${esc(ui.subName || '')}" data-subname`, 'subname')}${field('Period #', 'per', `type="number" min="1" max="12" value="${esc(ui.subPeriod || '1')}" data-subperiod`, 'subperiod')}</div>
+          <p style="margin-top:10px">Tap absent students for this lecture:</p>
+          <div class="kids">${list.map((s) => `<button data-smark="${s.id}" aria-pressed="${subAbsent.includes(s.id)}">${s.roll}. ${esc(s.name)}</button>`).join('')}</div>
+          <button class="main" style="width:100%" data-do="sendSubAtt">Save Subject Attendance (${list.length - subAbsent.length}/${list.length} present)</button>` : '<p>No students in this class.</p>'}` };
+    }
+    const sent = list.length > 0 && list.every((s) => s.present !== null);
     const saved = list.filter((s) => s.present === false).map((s) => s.id), absent = (ui.absent[c.id] || saved).filter((x) => list.some((s) => s.id === x));
     app.absent = absent; const same = sent && absent.length === saved.length && absent.every((x) => saved.includes(x));
-    return { ...(list.length ? { stage: 'room', room: { title: c.name, kids: list } } : mine()), html: `<h2>${esc(c.name)}, ${day(D.today)}</h2>${D.classes.length > 1 ? choose('Class', '', D.classes.map((x) => [x.id, x.name]), c.id, 'cls') : ''}
+    return { ...(list.length ? { stage: 'room', room: { title: c.name, kids: list } } : mine()), html: `<h2>${esc(c.name)}, ${day(D.today)}</h2>
+      <div class="seg"><button type="button" data-attmode="daily" aria-pressed="true">Daily Roll</button><button type="button" data-attmode="subject" aria-pressed="false">Subject / Lecture</button></div>
+      ${D.classes.length > 1 ? choose('Class', '', D.classes.map((x) => [x.id, x.name]), c.id, 'cls') : ''}
       ${list.length ? `<p>Tap whoever is absent, here or in the room.</p><div class="kids">${list.map((s) => `<button data-mark="${s.id}" aria-pressed="${absent.includes(s.id)}">${s.roll}. ${esc(s.name)}</button>`).join('')}</div><p style="font-weight:700;margin-bottom:12px">${list.length - absent.length} present, ${absent.length} absent</p>
       <button class="main" style="width:100%" data-post="attendance" data-body="${js({ class: c.id, absent })}" data-ok="Attendance sent" ${same ? 'disabled' : ''}>${same ? 'Attendance sent' : sent ? 'Send the change' : 'Send attendance'}</button>` : '<p>This class has no students yet. The principal adds them.</p>'}` };
   },
 
   notices() {
     const role = D.me.role, write = role === 'principal' || (role === 'teacher' && D.classes.length);
-    return { ...(role === 'parent' ? { stage: 'ride' } : mine()), html: `<h2>${role === 'teacher' ? 'Homework and notices' : 'Notices'}</h2>${write ? form('notices', (role === 'teacher' ? `<div class="two">${choose('Class', 'class', D.classes.map((c) => [c.id, c.name]))}${choose('Type', 'kind', [['Homework', 'Homework'], ['Notice', 'Notice']])}</div>` : choose('For', 'class', [['', 'Everyone in the school'], ...D.classes.map((c) => [c.id, c.name])])) + '<label for="f-body">Message<textarea id="f-body" name="body" maxlength="1000" required></textarea></label>', 'Send', { ok: 'Sent' }) + '<h2>Sent earlier</h2>' : ''}${notices(D.notices)}` };
+    return { ...(role === 'parent' || role === 'student' ? { stage: 'ride' } : mine()), html: `<h2>${role === 'teacher' ? 'Homework and notices' : 'Notices'}</h2>${write ? form('notices', (role === 'teacher' ? `<div class="two">${choose('Class', 'class', D.classes.map((c) => [c.id, c.name]))}${choose('Type', 'kind', [['Homework', 'Homework'], ['Notice', 'Notice']])}</div>` : choose('For', 'class', [['', 'Everyone in the school'], ...D.classes.map((c) => [c.id, c.name])])) + '<label for="f-body">Message<textarea id="f-body" name="body" maxlength="1000" required></textarea></label>', 'Send', { ok: 'Sent' }) + '<h2>Sent earlier</h2>' : ''}${notices(D.notices || [])}` };
   },
 
   child() {
     if (!D.children.length) return { ...mine(), html: '<h2>No child is linked to this login</h2><p>Ask the school office to add your child with this mobile number.</p>' };
     return { stage: 'ride', html: D.children.map((k) => {
       const fees = D.fees.filter((f) => f.student_id === k.id), left = fees.reduce((a, f) => a + f.amount - f.paid, 0), got = D.payments.filter((p) => p.student_id === k.id), work = D.notices.find((n) => n.kind === 'Homework' && n.class === k.class);
-      return `<h2>${esc(k.name)}</h2><p>${esc(k.class)}, roll number ${k.roll}</p>
+      const subAtt = (D.subject_attendance || []).filter((a) => a.student_id === k.id);
+      const books = (D.book_issues || []).filter((b) => b.student_id === k.id && !b.returned_on);
+      return `${idCardHtml(k)}
         <div class="fact"><h3>Today</h3><span class="big" style="${k.present === false ? 'color:var(--red)' : ''}">${k.present === null ? 'Not marked yet' : k.present ? 'In school' : 'Absent'}</span>${k.present === false ? 'If this is wrong, call the school office.' : k.days ? `Came ${k.came} of ${k.days} days this month.` : ''}</div>
-        <div class="fact"><h3>Fees</h3><span class="big">${left ? rs(left) + ' due' : fees.length ? 'All paid' : 'No fees yet'}</span>${fees.filter((f) => f.paid < f.amount).map((f) => `${esc(f.title)}: ${rs(f.amount - f.paid)} by ${day(f.due_on)}`).join('<br>')}${left ? '<br>Pay at the school office.' : ''}
-        ${got.length ? fold('r' + k.id, 'Receipts', `<ul class="list">${got.map((p) => `<li><span>Receipt ${p.receipt}, ${rs(p.amount)}<br><small>${esc(p.title)}, ${p.method}, ${day(p.day)}</small></span></li>`).join('')}</ul>`) : ''}</div>
-        <div class="fact"><h3>Latest homework</h3>${work ? `${esc(work.body)}<br><small>${day(work.day)}</small>` : 'None yet.'}</div>`; }).join('') };
+        ${k.route_name ? `<div class="fact"><h3>School Bus</h3><span class="big">${esc(k.route_status)}</span>${esc(k.route_name)} (${esc(k.bus_no)})${k.stop_name ? ' &bull; Stop: ' + esc(k.stop_name) : ''}${k.route_note ? '<br>' + esc(k.route_note) : ''}${k.route_updated ? '<br><small>Updated ' + esc(k.route_updated) + '</small>' : ''}</div>` : ''}
+        <div class="fact"><h3>Fees</h3><span class="big">${left ? rs(left) + ' due' : fees.length ? 'All paid' : 'No fees yet'}</span>
+        ${fees.filter((f) => f.paid < f.amount).map((f) => `<div style="margin-top:8px">${esc(f.title)}: ${rs(f.amount - f.paid)} by ${day(f.due_on)}
+          ${ui.payOnline === f.id
+            ? form('payments/online', `<div class="two">${field('Amount, ₹', 'amount', `type="number" min="1" max="${f.amount - f.paid}" value="${f.amount - f.paid}"`)}${choose('Pay via', 'method', [['UPI', 'UPI / QR (Instant)'], ['NetBanking', 'NetBanking / Card']])}</div>`, 'Pay Now', { body: { fee: f.id }, ok: 'Payment successful!' })
+            : `<div><button type="button" class="main" style="margin-top:6px" data-payonline="${f.id}">Pay Online (UPI)</button></div>`}
+        </div>`).join('')}
+        ${got.length ? fold('r' + k.id, 'Receipts &amp; PDFs', `<ul class="list">${got.map((p) => `<li><span>Receipt ${p.receipt}, ${rs(p.amount)}<br><small>${esc(p.title)}, ${p.method}, ${day(p.day)}</small></span><button type="button" data-print="receipt" data-payload="${js({ ...p, student: k.name, class: k.class })}">Receipt PDF</button></li>`).join('')}</ul>`) : ''}</div>
+        <div class="fact"><h3>Latest homework</h3>${work ? `${esc(work.body)}<br><small>${day(work.day)}</small>` : 'None yet.'}</div>
+        ${subAtt.length ? `<div class="fact"><h3>Lecture attendance</h3><ul class="list">${subAtt.slice(0, 8).map((a) => `<li><span>${esc(a.subject)} (P${a.period_no})<br><small>${day(a.day)}</small></span><span class="pill ${a.present ? '' : 'due'}">${a.present ? 'Present' : 'Absent'}</span></li>`).join('')}</ul></div>` : ''}
+        ${books.length ? `<div class="fact"><h3>Library books issued</h3><ul class="list">${books.map((b) => `<li><span>${esc(b.title)}<br><small>Due ${day(b.due_on)}</small></span></li>`).join('')}</ul></div>` : ''}`; }).join('') };
+  },
+
+  portal() {
+    const s = D.student;
+    if (!s) return { ...mine(), html: '<h2>No student profile linked</h2><p>Ask the school office to link your login.</p>' };
+    const subAtt = D.subject_attendance || [], books = (D.book_issues || []).filter((b) => !b.returned_on);
+    const left = (D.fees || []).reduce((a, f) => a + f.amount - f.paid, 0);
+    return { stage: 'ride', html: `${idCardHtml(s)}
+      <div class="fact"><h3>Today’s Attendance</h3><span class="big" style="${s.present === false ? 'color:var(--red)' : ''}">${s.present === null ? 'Not marked yet' : s.present ? 'Present' : 'Absent'}</span>${s.days ? `Present ${s.came} of ${s.days} days this month (${Math.round((s.came / s.days) * 100)}%).` : ''}</div>
+      <div class="fact"><h3>Fees Balance</h3><span class="big">${left ? rs(left) + ' due' : 'Clear'}</span><a href="#app-sfees">Open Fees &amp; Online Pay</a></div>
+      ${s.route_name ? `<div class="fact"><h3>My Bus</h3><span class="big">${esc(s.route_status)}</span>${esc(s.route_name)} (${esc(s.bus_no)})${s.stop_name ? ' &bull; Stop: ' + esc(s.stop_name) : ''}${s.route_note ? '<br>' + esc(s.route_note) : ''}</div>` : ''}
+      ${subAtt.length ? `<div class="fact"><h3>Subject / Lecture Attendance</h3><ul class="list">${subAtt.slice(0, 12).map((a) => `<li><span>${esc(a.subject)} (P${a.period_no})<br><small>${day(a.day)}</small></span><span class="pill ${a.present ? '' : 'due'}">${a.present ? 'Present' : 'Absent'}</span></li>`).join('')}</ul></div>` : ''}
+      ${books.length ? `<div class="fact"><h3>Issued Library Books</h3><ul class="list">${books.map((b) => `<li><span>${esc(b.title)}<br><small>Due ${day(b.due_on)}</small></span></li>`).join('')}</ul></div>` : ''}` };
+  },
+
+  route() {
+    const routes = D.routes || [], riders = D.riders || [];
+    if (!routes.length) return { stage: 'ride', html: '<h2>No bus route assigned</h2><p>Ask the principal to assign your bus route.</p>' };
+    return { stage: 'ride', html: `<h2>My Bus Routes</h2>${routes.map((r) => {
+      const myRiders = riders.filter((s) => s.route_id === r.id);
+      return `<div class="fact">
+        <h3>${esc(r.name)} &bull; ${esc(r.bus_no)}</h3>
+        <span class="big">${esc(r.status)}</span>
+        ${r.stops ? `<p><strong>Stops:</strong> ${esc(r.stops)}</p>` : ''}
+        <div style="margin-top:10px">${form('routes/status', choose('Update status', 'status', ROUTE_STATES.map((st) => [st, st]), r.status) + field('Checkpoint note (optional)', 'note', `maxlength="120" value="${esc(r.note || '')}" placeholder="Near Civil Lines" optional`), 'Update & Notify Parents', { body: { id: r.id }, ok: 'Bus status updated' })}</div>
+        <h3 style="margin-top:16px">Students on route (${myRiders.length})</h3>
+        <ul class="list">${myRiders.map((s) => `<li><span>${esc(s.name)} (${esc(s.class)})<br><small>Stop: ${esc(s.stop_name || 'School gate')}${s.parent_phone ? ' &bull; ' + esc(s.parent_phone) : ''}</small></span></li>`).join('') || '<li>No riders assigned yet.</li>'}</ul>
+      </div>`;
+    }).join('')}` };
+  },
+
+  library() {
+    const books = D.books || [], issues = D.issues || [], students = D.students || [];
+    return { ...mine(), html: `<h2>Library</h2>
+      ${fold('book', 'Add a book', form('books/add', field('Title', 'title', 'maxlength="100"') + `<div class="two">${field('Author', 'author', 'maxlength="80"')}${field('Copies', 'copies', 'type="number" min="1" max="500" value="1"')}</div>` + field('ISBN (optional)', 'isbn', 'maxlength="30" optional'), 'Add book', { ok: 'Book added' }))}
+      ${books.length && students.length ? fold('issue', 'Issue a book', form('books/issue', choose('Book', 'book', books.filter((b) => b.copies > b.out_count).map((b) => [b.id, `${b.title} (${b.copies - b.out_count} left)`])) + choose('Student', 'student', students.map((s) => [s.id, `${s.name} (${s.class}, Roll ${s.roll})`])) + field('Due date', 'due_on', 'type="date"'), 'Issue book', { ok: 'Book issued' })) : ''}
+      <h3>Catalog (${books.length})</h3>
+      <ul class="list">${books.map((b) => `<li><span><strong>${esc(b.title)}</strong><br><small>${esc(b.author)}${b.isbn ? ' &bull; ISBN ' + esc(b.isbn) : ''}</small></span><span class="pill">${b.copies - b.out_count}/${b.copies} free</span></li>`).join('') || '<li>No books yet.</li>'}</ul>
+      <h3 style="margin-top:20px">Issued Books</h3>
+      <ul class="list">${issues.map((i) => `<li><span><strong>${esc(i.title)}</strong> &rarr; ${esc(i.student)} (${esc(i.class)})<br><small>Issued ${day(i.issued_on)} &bull; Due ${day(i.due_on)}${i.returned_on ? ' &bull; Returned ' + day(i.returned_on) : ''}</small></span>${i.returned_on ? '<span class="pill">Returned</span>' : act('Return', 'books/return', { id: i.id }, { cls: 'main', ok: 'Book returned' })}</li>`).join('') || '<li>No books issued yet.</li>'}</ul>` };
   },
 };
 const today = () => D.today;
@@ -172,9 +449,10 @@ function render() {
   else if (me.mustChange) { title = me.school; sub = me.name; s.html = `<h2>Choose your own password</h2><p>Only you will know it.</p>${passwordForm()}`; }
   else {
     const list = TABS[me.role]; let tab = hash.slice(4); if (!Object.hasOwn(list, tab)) tab = Object.keys(list)[0];
-    if (ui.tab !== tab) { Object.assign(ui, { tab, q: '', kid: null, pay: null }); }
+    if (ui.tab !== tab) { Object.assign(ui, { tab, q: '', kid: null, pay: null, payOnline: null, slogin: null, sroute: null }); }
+    const unread = (D.notifications || []).filter((n) => !n.read).length;
     title = me.role === 'owner' ? 'All schools' : me.school; sub = `${me.name}, ${me.role}`;
-    tabs = Object.entries(list).map(([k, t]) => `<a href="#app-${k}" ${k === tab ? 'class="on" aria-current="page"' : ''}>${t}</a>`).join('');
+    tabs = Object.entries(list).map(([k, t]) => `<a href="#app-${k}" ${k === tab ? 'class="on" aria-current="page"' : ''}>${k === 'alerts' && unread ? `${t} (${unread})` : t}</a>`).join('');
     s = { ...(me.role === 'owner' ? { stage: 'panel' } : mine()), ...SCREENS[tab]() };
     if (me.role === 'owner') s.schools = D.schools;
   }
@@ -186,6 +464,9 @@ function render() {
 function pick(id) { if (!D.schools) return; Object.assign(ui, { school: id, adding: false, records: null }); render(); }
 function mark(id) {
   const c = D.students?.find((s) => s.id === id)?.class_id; if (D.me?.role !== 'teacher' || !c) return;
+  if (ui.attMode === 'subject') {
+    const now = ui.subAbsent || []; ui.subAbsent = now.includes(id) ? now.filter((x) => x !== id) : [...now, id]; render(); return;
+  }
   const now = app.absent; ui.absent[c] = now.includes(id) ? now.filter((x) => x !== id) : [...now, id]; render();
 }
 
@@ -200,9 +481,13 @@ async function send(el, body, showError) {
     if (path === 'schools/add') { Object.assign(ui, { adding: false, school: out.id, landed: true }); ring(); }
     if (path === 'classes/add') { ui.cls = out.id; ui.open.delete('class'); }
     if (path === 'staff/add') ui.open.delete('staff'); if (path === 'fees/add') ui.open.delete('fee'); if (path === 'students/import') ui.open.delete('many');
+    if (path === 'students/promote') ui.open.delete('promote'); if (path === 'timetable/save') ui.open.delete('tt');
+    if (path === 'exams/add') { ui.exam = out.id; ui.open.delete('exam'); } if (path === 'exams/marks') ui.open.delete('marks');
+    if (path === 'routes/add') ui.open.delete('route'); if (path === 'books/add') ui.open.delete('book'); if (path === 'books/issue') ui.open.delete('issue');
+    if (path === 'leaves/apply') ui.open.delete('leave'); if (path === 'certificates/request') ui.open.delete('cert');
     if (path === 'attendance') { delete ui.absent[body.class]; ring(); }
     if (path === 'schools/ask') ui.records = null;
-    ui.pay = null; ui.kid = null;
+    ui.pay = null; ui.payOnline = null; ui.kid = null; ui.slogin = null; ui.sroute = null;
     await load();
     const undo = el.dataset.undo, text = out.receipt ? `Saved. Receipt number ${out.receipt}` : el.dataset.ok;
     if (text) toast(text, undo && (async () => { try { await call(undo, body); } catch (e) { toast(e.message); } load(); }));
@@ -212,7 +497,12 @@ async function send(el, body, showError) {
 document.addEventListener('submit', (e) => {
   const f = e.target.closest('form[data-post]'); if (!f) return; e.preventDefault();
   const err = f.querySelector('.err'); err.hidden = true;
-  send(f, { ...JSON.parse(f.dataset.body), ...Object.fromEntries(new FormData(f)) }, (m) => { err.textContent = m; err.hidden = false; });
+  const payload = { ...JSON.parse(f.dataset.body), ...Object.fromEntries(new FormData(f)) };
+  for (const cb of f.querySelectorAll('input[type="checkbox"]')) payload[cb.name] = cb.checked;
+  if (f.dataset.marksForm) {
+    payload.entries = [...f.querySelectorAll('input[data-mark-student]')].map((inp) => ({ student: +inp.dataset.markStudent, marks: +inp.value }));
+  }
+  send(f, payload, (m) => { err.textContent = m; err.hidden = false; });
 });
 const DO = {
   back() { Object.assign(ui, { school: null, adding: false, records: null }); render(); },
@@ -225,25 +515,66 @@ const DO = {
     let ok = false; try { await navigator.clipboard.writeText(text); ok = true; } catch { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); }
     toast(ok ? 'Copied' : 'Could not copy. Write them down instead.');
   },
+  async sendSubAtt() {
+    const c = D.classes.find((x) => x.id === ui.cls) || D.classes[0];
+    if (!c) return;
+    const subject = $('f-subname')?.value?.trim(), period = +($('f-subperiod')?.value || 1);
+    if (!subject) return toast('Enter the subject name first.');
+    try {
+      await call('attendance/subject', { class: c.id, subject, period, absent: ui.subAbsent || [] });
+      ui.subAbsent = []; ring(); await load(); toast('Subject attendance saved');
+    } catch (e) { toast(e.message); }
+  },
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || b.type === 'submit' && b.closest('form')) return;
   const d = b.dataset;
-  if (d.do) DO[d.do](); else if (d.school) pick(+d.school); else if (d.mark) { mark(+d.mark); document.querySelector(`[data-mark="${d.mark}"]`)?.focus({ preventScroll: true }); }
-  else if (d.kid) { ui.kid = +d.kid; render(); } else if (d.pay) { ui.pay = +d.pay; render(); $('f-pay').focus(); }
+  if (d.do) DO[d.do]();
+  else if (d.school) pick(+d.school);
+  else if (d.mark) { mark(+d.mark); document.querySelector(`[data-mark="${d.mark}"]`)?.focus({ preventScroll: true }); }
+  else if (d.smark) { const id = +d.smark, now = ui.subAbsent || []; ui.subAbsent = now.includes(id) ? now.filter((x) => x !== id) : [...now, id]; render(); }
+  else if (d.attmode) { ui.attMode = d.attmode; render(); }
+  else if (d.kid) { ui.kid = ui.kid === +d.kid ? null : +d.kid; render(); }
+  else if (d.slogin) { ui.slogin = +d.slogin; ui.sroute = null; render(); }
+  else if (d.sroute) { ui.sroute = +d.sroute; ui.slogin = null; render(); }
+  else if (d.pay) { ui.pay = +d.pay; render(); $('f-pay').focus(); }
+  else if (d.payonline) { ui.payOnline = +d.payonline; render(); }
+  else if (d.print) {
+    const p = JSON.parse(d.payload);
+    if (d.print === 'receipt') openPrint(receiptDoc(p));
+    else if (d.print === 'report') openPrint(reportDoc(p.exam, p.student, p.marks));
+    else if (d.print === 'idcard') openPrint(idCardHtml(p, true));
+    else if (d.print === 'cert') openPrint(certDoc(p.cert, p.studentName, p.className, p.roll));
+  }
   else if (d.post) { if (d.sure && !b.armed) { b.armed = true; b.textContent = d.sure; return; } send(b, JSON.parse(d.body), toast); }
 });
 document.addEventListener('toggle', (e) => { const d = e.target.dataset?.id; if (d) ui.open[e.target.open ? 'add' : 'delete'](d); }, true);
 document.addEventListener('input', (e) => {
   dirty = true;
+  if ('subname' in e.target.dataset) ui.subName = e.target.value;
+  if ('subperiod' in e.target.dataset) ui.subPeriod = e.target.value;
   if ('find' in e.target.dataset) { const at = e.target.selectionStart; ui.q = e.target.value; render(); const f = $('f-q'); f.focus(); f.setSelectionRange(at, at); }
 });
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'f-cls') { ui.cls = +e.target.value; ui.kid = null; render(); }
+  if (e.target.id === 'f-exam') { ui.exam = +e.target.value; render(); }
   if (e.target.id === 'f-teacher') { const cls = +$('f-cls').value; try { await call('classes/teacher', { id: cls, teacher: e.target.value }); toast('Class teacher saved'); } catch (x) { toast(x.message); } load(); }
 });
 $('out').onclick = async () => { try { await call('logout', {}); } catch (e) { return toast(e.message); } ui = { open: new Set(), q: '', absent: {} }; D = { me: undefined }; load(); };
 $('ring').onclick = ring;
+
+/* ---------- PWA install & offline shell ---------- */
+if ('serviceWorker' in navigator && !phone) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let deferredInstall = null;
+addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); deferredInstall = e;
+  const btn = $('install-btn'); if (btn) btn.hidden = false;
+});
+if ($('install-btn')) $('install-btn').onclick = async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt(); await deferredInstall.userChoice;
+  deferredInstall = null; $('install-btn').hidden = true;
+};
 
 // Fresh numbers when the app comes back to the front, and every minute, but never while someone is typing.
 const refresh = () => { if (!document.hidden && D.me && !dirty && !ui.logins && page === 'app' && !document.querySelector('.side input:focus, .side textarea:focus, .side select:focus')) load(); };

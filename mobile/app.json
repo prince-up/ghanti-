@@ -1,17 +1,18 @@
 {
   "expo": {
-    "name": "Ghanti",
-    "slug": "ghanti",
+    "name": "Evidyalaya",
+    "slug": "evidyalaya",
+    "owner": "prince-up",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.ghanti.schoolapp"
+      "bundleIdentifier": "com.evidyalaya.schoolapp"
     },
     "android": {
-      "package": "com.ghanti.schoolapp",
+      "package": "com.evidyalaya.schoolapp",
       "adaptiveIcon": {
         "backgroundColor": "#ffc21a",
         "foregroundImage": "./assets/android-icon-foreground.png"
@@ -20,6 +21,11 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "backgroundColor": "#ffc21a"
+    "backgroundColor": "#ffc21a",
+    "extra": {
+      "eas": {
+        "projectId": "8f6399b3-ecbf-4cff-8e4f-7ff467f25b86"
+      }
+    }
   }
 }

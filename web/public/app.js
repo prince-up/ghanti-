@@ -77,7 +77,7 @@ const receiptDoc = (p) => `
     <dt>Amount Paid</dt><dd>${rs(p.amount)}</dd>
     ${p.by ? `<dt>Recorded By</dt><dd>${esc(p.by)}</dd>` : ''}
   </dl>
-  <p class="note" style="margin-top:16px">Generated digitally by Ghanti School App. No physical signature required.</p>`;
+  <p class="note" style="margin-top:16px">Generated digitally by Evidyalaya App. No physical signature required.</p>`;
 
 const reportDoc = (exam, student, marks) => {
   const got = marks.reduce((a, m) => a + m.marks, 0), max = marks.reduce((a, m) => a + m.max_marks, 0);
@@ -207,7 +207,7 @@ const SCREENS = {
     const got = D.classes.reduce((a, c) => a + c.got, 0), asked = D.classes.reduce((a, c) => a + c.asked, 0);
     const pendingLeaves = (D.leaves || []).filter((l) => l.status === 'Pending').length;
     const pendingCerts = (D.certificates || []).filter((k) => k.status === 'Pending').length;
-    return { ...(asked ? { stage: 'bars', bars: bars() } : mine()), html: `${D.access === 'asked' ? `<div class="ask"><h3>Ghanti’s owner asks to view your student names</h3><p>Say no if you did not ask for help.</p><div class="row">${act('Allow', 'access', { value: true }, { cls: 'main', ok: 'Access allowed' })}${act('Say no', 'access', { value: false }, { ok: 'Access refused' })}</div></div>` : D.access === 'yes' ? `<div class="ask"><h3>Ghanti’s owner can view your student names</h3><p>${D.last_look ? 'Last viewed ' + day(D.last_look) + ' at ' + D.last_look.slice(11) + '.' : 'Not viewed yet.'}</p><div class="row">${act('Stop access', 'access', { value: false }, { ok: 'Access stopped' })}</div></div>` : ''}
+    return { ...(asked ? { stage: 'bars', bars: bars() } : mine()), html: `${D.access === 'asked' ? `<div class="ask"><h3>Evidyalaya’s owner asks to view your student names</h3><p>Say no if you did not ask for help.</p><div class="row">${act('Allow', 'access', { value: true }, { cls: 'main', ok: 'Access allowed' })}${act('Say no', 'access', { value: false }, { ok: 'Access refused' })}</div></div>` : D.access === 'yes' ? `<div class="ask"><h3>Evidyalaya’s owner can view your student names</h3><p>${D.last_look ? 'Last viewed ' + day(D.last_look) + ' at ' + D.last_look.slice(11) + '.' : 'Not viewed yet.'}</p><div class="row">${act('Stop access', 'access', { value: false }, { ok: 'Access stopped' })}</div></div>` : ''}
       <h2>${day(D.today)}</h2>${D.classes.length ? `<ul class="list">${D.classes.map((c) => `<li><span>${esc(c.name)}<br><small>${!c.students ? 'No students yet' : !c.teacher_id ? 'No teacher yet' : c.marked ? `${c.marked - c.absent} of ${c.marked} present` : 'Attendance not sent yet'}</small></span>${c.marked ? (c.absent ? `<span class="pill due">${c.absent} absent</span>` : '<span class="pill">All present</span>') : ''}</li>`).join('')}</ul>` : '<p>Start in Students: add a class, then its children. After that, add teachers in Staff.</p><a class="btn main" href="#app-students" style="margin-top:16px">Add the first class</a>'}
       ${pendingLeaves || pendingCerts ? `<div class="fact"><h3>Pending requests</h3><p>${pendingLeaves} leave(s), ${pendingCerts} certificate(s). <a href="#app-requests">Review now</a></p></div>` : ''}
       ${asked ? `<div class="fact"><h3>Fees</h3><span class="big">${rs(got)}</span>received of ${rs(asked)}. The pencils show each class.</div>` : ''}` };
@@ -438,10 +438,10 @@ function render() {
   $('home').hidden = page !== 'home'; $('app').hidden = page !== 'app';
   const me = D.me, inside = me && !me.mustChange && !me.paused;
   $('out').hidden = !me; $('enter').hidden = page === 'app'; $('enter').textContent = me ? 'Open my app' : 'Sign in';
-  $('who').hidden = !phone; $('who').textContent = 'Ghanti';
+  $('who').hidden = !phone; $('who').textContent = 'Evidyalaya';
   if (page === 'home') { Object.assign(app, { schools: SAMPLE_TOWN, sel: null }); town?.sync(false); town?.mount(document.querySelector('[data-stage=home]')); scrolled(); return; }
-  let title = 'Ghanti', sub = '', tabs = '', s = { schools: SAMPLE_TOWN, stage: 'panel', html: '' };
-  if (D.offline) s.html = `<h2>Cannot reach Ghanti</h2><p>${esc(D.offline)}</p><button class="main" data-do="retry" style="margin-top:16px">Try again</button>`;
+  let title = 'Evidyalaya', sub = '', tabs = '', s = { schools: SAMPLE_TOWN, stage: 'panel', html: '' };
+  if (D.offline) s.html = `<h2>Cannot reach Evidyalaya</h2><p>${esc(D.offline)}</p><button class="main" data-do="retry" style="margin-top:16px">Try again</button>`;
   else if (me === undefined) s.html = '<p>Opening…</p>';
   else if (!me && D.setup) { title = 'Welcome'; s.html = `<h2>Make the owner account</h2><p>This is your own login. It sits above every school.</p>${form('setup', field('Your name', 'name', 'maxlength="80" autocomplete="name"') + field('Mobile number or email', 'login', LOGIN) + field('Password, at least 8 characters', 'password', 'type="password" minlength="8" autocomplete="new-password"') + (D.needsKey ? field('Setup key from your server settings', 'key', 'type="password" autocomplete="off"') : ''), 'Make account')}`; }
   else if (!me) { title = 'Sign in'; s.html = `<h2>Sign in</h2>${form('login', field('Mobile number or email', 'login', 'maxlength="100" autocapitalize="none" autocomplete="username" spellcheck="false"') + field('Password', 'password', 'type="password" autocomplete="current-password"'), 'Sign in')}<p class="note" style="margin-top:18px">Forgot it, or have no login? The school office can give you a new password.</p>`; }

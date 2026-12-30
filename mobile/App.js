@@ -33,7 +33,7 @@ function Ghanti() {
       <StatusBar style="light" />
       {failed ? (
         <View style={styles.off}>
-          <Text style={styles.title}>Cannot reach Ghanti</Text>
+          <Text style={styles.title}>Cannot reach Evidyalaya</Text>
           <Text style={styles.text}>
             {SERVER
               ? `Start the web app on your computer (npm run dev in the web folder) and keep both on the same Wi-Fi. Tried ${SERVER}`

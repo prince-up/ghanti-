@@ -47,12 +47,13 @@ header .name{font-size:25px;font-weight:800;font-stretch:120%;margin-right:auto;
 <header>
   <a class="name" href="#home" id="front">Evidyalaya</a>
   <a class="name" href="#app" id="who" hidden></a>
+  <a href="https://github.com/prince-up/ghanti-/releases/download/v1.1.0/evidyalaya.apk" download="Evidyalaya.apk" id="apk-top">Download APK</a>
   <a href="#app" id="enter">Sign in</a>
   <button id="out" hidden>Sign out</button>
 </header>
 
 <style>
-html.app #front{display:none}
+html.app #front,html.app #apk-top{display:none}
 .film{position:relative}
 .stage{position:relative;overflow:hidden;background:var(--bus);transition:background-color .55s}
 .film>.stage{position:sticky;top:var(--head);height:calc(100svh - var(--head))}
@@ -80,7 +81,7 @@ html.app #front{display:none}
       <div class="step"><div>
         <h1>Run the whole school from one app.</h1>
         <p>Attendance, fees, homework and notices for parents. Every school gets its own space, and its data stays its own.</p>
-        <div class="row"><a class="btn main" href="#app">Sign in</a><button id="ring">Ring the bell</button></div>
+        <div class="row"><a class="btn main" href="#app">Sign in</a><a class="btn" href="https://github.com/prince-up/ghanti-/releases/download/v1.1.0/evidyalaya.apk" download="Evidyalaya.apk">Download Android App (.apk)</a><button id="ring">Ring the bell</button></div>
       </div></div>
       <div class="step"><div class="slab"><span class="big">7:40</span><h2>The bus leaves. The school day begins.</h2><p>Evidyalaya follows the day from the first class to the last notice.</p></div></div>
       <div class="step"><div class="slab"><span class="big">8:05</span><h2>Tap only the children who are absent.</h2><p>Everyone starts as present. The teacher taps the empty seats and sends it. Parents see it in the app.</p></div></div>
@@ -117,7 +118,7 @@ html.app #front{display:none}
   </section>
   <section class="band add"><div>
     <h2>Install on any phone without Play Store or App Store.</h2>
-    <div><p>Open on Android Chrome or iPhone Safari and tap <strong>Add to Home Screen</strong> to install like a native app, or share the Android APK directly.</p><div class="row"><a class="btn" href="#app" style="color:var(--ink)">Sign in</a><button id="install-btn" hidden style="color:var(--ink)">Install App</button></div></div>
+    <div><p>Open on Android Chrome or iPhone Safari and tap <strong>Add to Home Screen</strong> to install like a native app, or download the Android APK directly.</p><div class="row"><a class="btn" href="#app" style="color:var(--ink)">Sign in</a><a class="btn" href="https://github.com/prince-up/ghanti-/releases/download/v1.1.0/evidyalaya.apk" download="Evidyalaya.apk" style="color:var(--ink)">Download Android App (.apk)</a><button id="install-btn" hidden style="color:var(--ink)">Install App</button></div></div>
   </div></section>
   <footer><span>Evidyalaya</span><span>The schools and classes pictured on this page are made up.</span></footer>
 </main>

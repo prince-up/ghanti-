@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { asSchool, asSystem } from './db.js';
 import { checkPassword, firstPassword, hashPassword, newToken, sameText, sha } from './auth.js';
 
@@ -38,6 +39,18 @@ const goodPassword = (v) => {
 const date = (v, what) => {
   const ok = /^\d{4}-\d\d-\d\d$/.test(v) && new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) === v;
   return ok ? v : stop(400, `Check ${what}.`);
+};
+const optDate = (v, what) => (!v || String(v).trim() === '' ? null : date(String(v).trim(), what));
+const optText = (v, max = 120) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const dataUrl = (v, maxLen = 800_000, allowPdf = false) => {
+  if (!v || typeof v !== 'string') return '';
+  const s = v.trim();
+  if (!s) return '';
+  if (s.length > maxLen) stop(400, 'Uploaded file is too large.');
+  const okImg = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(s);
+  const okPdf = allowPdf && /^data:application\/pdf;base64,[A-Za-z0-9+/=]+$/.test(s);
+  if (!okImg && !okPdf) stop(400, allowPdf ? 'Upload a PNG, JPG, WebP, or PDF file.' : 'Upload a PNG, JPG, or WebP image.');
+  return s;
 };
 export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 const month = () => today().slice(0, 7);
@@ -121,17 +134,25 @@ async function addStudent(db, school, classId, v, logins) {
 
 const classIn = async (db, id) =>
   (await db.one(`SELECT id, name, teacher_id FROM classes WHERE id = $1`, whole(id, 'the class'))) ?? stop(404, 'That class was not found.');
-const teachersClass = async (db, me, id) => {
+const teachersClass = async (db, me, id, allowSubjectTeacher = false) => {
   const c = await classIn(db, id);
-  if (me.role === 'teacher' && c.teacher_id !== me.id) stop(403, 'This is not your class.');
+  if (me.role === 'teacher' && c.teacher_id !== me.id) {
+    if (allowSubjectTeacher) {
+      const teaches = await db.one(`SELECT 1 FROM timetable WHERE class_id = $1 AND teacher_id = $2 LIMIT 1`, c.id, me.id);
+      if (teaches) return c;
+    }
+    stop(403, 'This is not your class.');
+  }
   return c;
 };
 
 /* ---------- what each person sees ---------- */
 const PAID = `coalesce((SELECT sum(p.amount) FROM payments p WHERE p.fee_id = f.id AND NOT p.cancelled), 0)::int`;
+const NET_FEE = `GREATEST(0, f.amount - f.discount + f.fine)`;
+const schoolInfo = (db) => db.one(`SELECT name, city, address, phone, logo_url, signature_url FROM schools`);
 const noticesFor = (db, where, ...v) =>
   db.rows(
-    `SELECT n.id, n.kind, n.body, c.name AS class, u.name AS by, to_char(n.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day
+    `SELECT n.id, n.kind, n.body, n.attachment_name, n.attachment_data, c.name AS class, u.name AS by, to_char(n.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day
      FROM notices n JOIN users u ON u.id = n.by_id LEFT JOIN classes c ON c.id = n.class_id
      WHERE ${where} ORDER BY n.id DESC LIMIT 40`, ...v);
 
@@ -151,10 +172,22 @@ const VIEWS = {
   principal: (me) =>
     asSchool(me.school_id, async (db) => ({
       ...(await office(db)),
+      school_info: await schoolInfo(db),
       ...(await db.one(
         `SELECT access, (SELECT to_char(max(at) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') FROM access_log) AS last_look FROM schools`)),
       staff: await db.rows(
         `SELECT id, name, login, role, active FROM users WHERE role = ANY($1::text[]) ORDER BY active DESC, name`, STAFF_ROLES),
+      staff_attendance: await db.rows(
+        `SELECT sa.user_id, sa.day::text, sa.status FROM staff_attendance sa WHERE sa.day = $1::date`, today()),
+      salary_slips: await db.rows(
+        `SELECT p.id, p.user_id, u.name AS staff_name, u.role, p.month, p.basic, p.bonus, p.deduction, p.net, p.paid_on::text, p.method
+         FROM salary_slips p JOIN users u ON u.id = p.user_id ORDER BY p.month DESC, p.id DESC LIMIT 60`),
+      enquiries: await db.rows(
+        `SELECT id, student_name, applying_class, parent_name, phone, notes, status,
+          to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day
+         FROM enquiries ORDER BY CASE WHEN status IN ('New','Contacted','Visited') THEN 0 ELSE 1 END, id DESC LIMIT 60`),
+      attendance_log: await db.rows(
+        `SELECT a.student_id, a.class_id, a.day::text, a.present FROM attendance a WHERE a.day >= $1::date ORDER BY a.day DESC`, month() + '-01'),
       notices: await noticesFor(db, 'true'),
       routes: await db.rows(
         `SELECT r.id, r.name, r.bus_no, r.driver_id, u.name AS driver, r.stops, r.status, r.note,
@@ -196,19 +229,31 @@ const VIEWS = {
   accountant: (me) =>
     asSchool(me.school_id, async (db) => ({
       ...(await office(db)),
+      school_info: await schoolInfo(db),
+      salary_slips: await db.rows(
+        `SELECT p.id, p.user_id, u.name AS staff_name, u.role, p.month, p.basic, p.bonus, p.deduction, p.net, p.paid_on::text, p.method
+         FROM salary_slips p JOIN users u ON u.id = p.user_id ORDER BY p.month DESC, p.id DESC LIMIT 60`),
+      my_staff_attendance: await db.rows(`SELECT day::text, status FROM staff_attendance WHERE user_id = $1 AND day >= $2::date ORDER BY day DESC`, me.id, month() + '-01'),
       notifications: await myNotifications(db, me.id),
     })),
 
   teacher: (me) =>
     asSchool(me.school_id, async (db) => {
-      const classes = await db.rows(`SELECT id, name FROM classes WHERE teacher_id = $1 ORDER BY name`, me.id);
+      const classes = await db.rows(
+        `SELECT id, name, (teacher_id = $1) AS is_class_teacher FROM classes
+         WHERE teacher_id = $1 OR id IN (SELECT class_id FROM timetable WHERE teacher_id = $1)
+         ORDER BY name`, me.id);
       const ids = classes.map((c) => c.id);
       return {
+        school_info: await schoolInfo(db),
         classes,
         students: await db.rows(
           `SELECT s.id, s.name, s.roll, s.class_id, a.present FROM students s
            LEFT JOIN attendance a ON a.student_id = s.id AND a.day = $2::date
            WHERE s.active AND s.class_id = ANY($1::int[]) ORDER BY s.roll`, ids, today()),
+        attendance_log: await db.rows(
+          `SELECT a.student_id, a.class_id, a.day::text, a.present FROM attendance a
+           WHERE a.class_id = ANY($1::int[]) AND a.day >= $2::date ORDER BY a.day DESC`, ids, month() + '-01'),
         subject_attendance: await db.rows(
           `SELECT sa.student_id, sa.class_id, sa.subject, sa.period_no, sa.present
            FROM subject_attendance sa WHERE sa.class_id = ANY($1::int[]) AND sa.day = $2::date`, ids, today()),
@@ -230,6 +275,8 @@ const VIEWS = {
             u.name AS by, to_char(l.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day
            FROM leaves l JOIN students s ON s.id = l.student_id JOIN classes c ON c.id = s.class_id JOIN users u ON u.id = l.by_user_id
            WHERE s.class_id = ANY($1::int[]) ORDER BY CASE WHEN l.status = 'Pending' THEN 0 ELSE 1 END, l.id DESC LIMIT 40`, ids),
+        my_staff_attendance: await db.rows(`SELECT day::text, status FROM staff_attendance WHERE user_id = $1 AND day >= $2::date ORDER BY day DESC`, me.id, month() + '-01'),
+        my_salary_slips: await db.rows(`SELECT id, month, basic, bonus, deduction, net, paid_on::text, method FROM salary_slips WHERE user_id = $1 ORDER BY month DESC LIMIT 12`, me.id),
         notifications: await myNotifications(db, me.id),
       };
     }),
@@ -238,6 +285,7 @@ const VIEWS = {
     asSchool(me.school_id, async (db) => {
       const children = await db.rows(
         `SELECT s.id, s.name, s.roll, s.class_id, c.name AS class, s.route_id, s.stop_name,
+          s.photo_url, s.admission_no, s.dob::text, s.blood_group, s.address,
           r.name AS route_name, r.bus_no, r.status AS route_status, r.note AS route_note,
           to_char(r.updated_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') AS route_updated,
           (SELECT present FROM attendance a WHERE a.student_id = s.id AND a.day = $2::date) AS present,
@@ -248,9 +296,12 @@ const VIEWS = {
       const kids = children.map((c) => c.id);
       const classIds = [...new Set(children.map((c) => c.class_id))];
       return {
+        school_info: await schoolInfo(db),
         children,
+        attendance_log: await db.rows(
+          `SELECT student_id, day::text, present FROM attendance WHERE student_id = ANY($1::int[]) AND day >= $2::date ORDER BY day`, kids, month() + '-01'),
         fees: await db.rows(
-          `SELECT f.id, f.student_id, f.title, f.amount, f.due_on::text, ${PAID} AS paid FROM fees f
+          `SELECT f.id, f.student_id, f.title, f.amount, f.discount, f.fine, ${NET_FEE}::int AS net_amount, f.due_on::text, ${PAID} AS paid FROM fees f
            WHERE f.student_id = ANY($1::int[]) ORDER BY f.due_on DESC, f.id DESC`, kids),
         payments: await db.rows(
           `SELECT p.receipt, p.amount, p.method, f.title, f.student_id, u.name AS by,
@@ -292,6 +343,7 @@ const VIEWS = {
     asSchool(me.school_id, async (db) => {
       const student = await db.one(
         `SELECT s.id, s.name, s.roll, s.class_id, c.name AS class, s.route_id, s.stop_name,
+          s.photo_url, s.admission_no, s.dob::text, s.blood_group, s.address,
           r.name AS route_name, r.bus_no, r.status AS route_status, r.note AS route_note,
           to_char(r.updated_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') AS route_updated,
           u.name AS parent_name, u.login AS parent_phone,
@@ -300,11 +352,14 @@ const VIEWS = {
           (SELECT count(*)::int FROM attendance a WHERE a.student_id = s.id AND a.day >= $3::date AND a.present) AS came
          FROM students s JOIN classes c ON c.id = s.class_id LEFT JOIN routes r ON r.id = s.route_id LEFT JOIN users u ON u.id = s.parent_id
          WHERE s.student_user_id = $1 AND s.active`, me.id, today(), month() + '-01');
-      if (!student) return { student: null, notifications: await myNotifications(db, me.id) };
+      if (!student) return { school_info: await schoolInfo(db), student: null, notifications: await myNotifications(db, me.id) };
       return {
+        school_info: await schoolInfo(db),
         student,
+        attendance_log: await db.rows(
+          `SELECT day::text, present FROM attendance WHERE student_id = $1 AND day >= $2::date ORDER BY day`, student.id, month() + '-01'),
         fees: await db.rows(
-          `SELECT f.id, f.student_id, f.title, f.amount, f.due_on::text, ${PAID} AS paid FROM fees f
+          `SELECT f.id, f.student_id, f.title, f.amount, f.discount, f.fine, ${NET_FEE}::int AS net_amount, f.due_on::text, ${PAID} AS paid FROM fees f
            WHERE f.student_id = $1 ORDER BY f.due_on DESC, f.id DESC`, student.id),
         payments: await db.rows(
           `SELECT p.receipt, p.amount, p.method, f.title, f.student_id, u.name AS by,
@@ -346,18 +401,22 @@ const VIEWS = {
          FROM routes r WHERE r.driver_id = $1 ORDER BY r.name`, me.id);
       const ids = routes.map((r) => r.id);
       return {
+        school_info: await schoolInfo(db),
         routes,
         riders: await db.rows(
           `SELECT s.id, s.name, s.roll, c.name AS class, s.route_id, s.stop_name, u.login AS parent_phone
            FROM students s JOIN classes c ON c.id = s.class_id LEFT JOIN users u ON u.id = s.parent_id
            WHERE s.active AND s.route_id = ANY($1::int[]) ORDER BY s.stop_name, s.name`, ids),
         notices: await noticesFor(db, 'n.class_id IS NULL'),
+        my_staff_attendance: await db.rows(`SELECT day::text, status FROM staff_attendance WHERE user_id = $1 AND day >= $2::date ORDER BY day DESC`, me.id, month() + '-01'),
+        my_salary_slips: await db.rows(`SELECT id, month, basic, bonus, deduction, net, paid_on::text, method FROM salary_slips WHERE user_id = $1 ORDER BY month DESC LIMIT 12`, me.id),
         notifications: await myNotifications(db, me.id),
       };
     }),
 
   librarian: (me) =>
     asSchool(me.school_id, async (db) => ({
+      school_info: await schoolInfo(db),
       books: await db.rows(
         `SELECT b.id, b.title, b.author, b.isbn, b.copies,
           (SELECT count(*)::int FROM book_issues i WHERE i.book_id = b.id AND i.returned_on IS NULL) AS out_count
@@ -370,6 +429,8 @@ const VIEWS = {
       students: await db.rows(
         `SELECT s.id, s.name, s.roll, c.name AS class FROM students s JOIN classes c ON c.id = s.class_id WHERE s.active ORDER BY c.name, s.roll`),
       notices: await noticesFor(db, 'n.class_id IS NULL'),
+      my_staff_attendance: await db.rows(`SELECT day::text, status FROM staff_attendance WHERE user_id = $1 AND day >= $2::date ORDER BY day DESC`, me.id, month() + '-01'),
+      my_salary_slips: await db.rows(`SELECT id, month, basic, bonus, deduction, net, paid_on::text, method FROM salary_slips WHERE user_id = $1 ORDER BY month DESC LIMIT 12`, me.id),
       notifications: await myNotifications(db, me.id),
     })),
 };
@@ -382,24 +443,30 @@ async function office(db) {
         (SELECT count(*)::int FROM students s WHERE s.class_id = c.id AND s.active) AS students,
         (SELECT count(*)::int FROM attendance a WHERE a.class_id = c.id AND a.day = $1::date) AS marked,
         (SELECT count(*)::int FROM attendance a WHERE a.class_id = c.id AND a.day = $1::date AND NOT a.present) AS absent,
-        coalesce((SELECT sum(f.amount) FROM fees f JOIN students s ON s.id = f.student_id WHERE s.class_id = c.id AND s.active), 0)::int AS asked,
+        coalesce((SELECT sum(${NET_FEE}) FROM fees f JOIN students s ON s.id = f.student_id WHERE s.class_id = c.id AND s.active), 0)::int AS asked,
         coalesce((SELECT sum(p.amount) FROM payments p JOIN fees f ON f.id = p.fee_id JOIN students s ON s.id = f.student_id
           WHERE s.class_id = c.id AND s.active AND NOT p.cancelled), 0)::int AS got
        FROM classes c ORDER BY c.name`, today()),
     students: await db.rows(
       `SELECT s.id, s.name, s.roll, s.class_id, u.id AS parent_id, u.name AS parent, u.login AS phone,
-        s.student_user_id, su.login AS student_login, s.route_id, s.stop_name, r.name AS route_name
+        s.student_user_id, su.login AS student_login, s.route_id, s.stop_name, r.name AS route_name,
+        s.photo_url, s.admission_no, s.dob::text, s.blood_group, s.address
        FROM students s LEFT JOIN users u ON u.id = s.parent_id LEFT JOIN users su ON su.id = s.student_user_id LEFT JOIN routes r ON r.id = s.route_id
        WHERE s.active ORDER BY s.class_id, s.roll`),
     dues: await db.rows(
-      `SELECT * FROM (SELECT f.id, f.student_id, s.name, c.name AS class, f.title, f.amount, f.due_on::text, ${PAID} AS paid
-         FROM fees f JOIN students s ON s.id = f.student_id JOIN classes c ON c.id = s.class_id WHERE s.active) d
-       WHERE paid < amount ORDER BY due_on, class, name`),
+      `SELECT * FROM (SELECT f.id, f.student_id, s.name, c.name AS class, f.title, f.amount, f.discount, f.fine, ${NET_FEE}::int AS net_amount, f.due_on::text, ${PAID} AS paid,
+         u.login AS parent_phone
+         FROM fees f JOIN students s ON s.id = f.student_id JOIN classes c ON c.id = s.class_id LEFT JOIN users u ON u.id = s.parent_id WHERE s.active) d
+       WHERE paid < net_amount ORDER BY due_on, class, name`),
     payments: await db.rows(
-      `SELECT p.id, p.receipt, p.amount, p.method, p.cancelled, s.name, f.title, u.name AS by,
+      `SELECT p.id, p.receipt, p.amount, p.method, p.cancelled, s.name, c.name AS class, f.title, u.name AS by,
         to_char(p.paid_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day
-       FROM payments p JOIN fees f ON f.id = p.fee_id JOIN students s ON s.id = f.student_id JOIN users u ON u.id = p.taken_by
-       ORDER BY p.id DESC LIMIT 30`),
+       FROM payments p JOIN fees f ON f.id = p.fee_id JOIN students s ON s.id = f.student_id JOIN classes c ON c.id = s.class_id JOIN users u ON u.id = p.taken_by
+       ORDER BY p.id DESC LIMIT 40`),
+    collection_today: await db.rows(
+      `SELECT p.method, coalesce(sum(p.amount), 0)::int AS total, count(*)::int AS count
+       FROM payments p WHERE NOT p.cancelled AND to_char(p.paid_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') = $1
+       GROUP BY p.method ORDER BY p.method`, today()),
   };
 }
 
@@ -444,6 +511,12 @@ const ACTIONS = {
       if (flag(b.value) && s.access !== 'asked') stop(409, 'Nobody has asked to view your records.');
       await db.rows(`UPDATE schools SET access = $1 WHERE id = $2`, flag(b.value) ? 'yes' : 'no', me.school_id);
     })],
+  'school/profile': [['principal'], (me, b) =>
+    asSchool(me.school_id, (db) =>
+      db.rows(
+        `UPDATE schools SET address = $2, phone = $3, logo_url = $4, signature_url = $5 WHERE id = $1`,
+        me.school_id, optText(b.address, 200), optText(b.phone, 40), dataUrl(b.logo_url, 400_000), dataUrl(b.signature_url, 300_000),
+      ).then(() => {}))],
   'classes/add': [['principal'], (me, b) =>
     asSchool(me.school_id, async (db) => {
       const name = text(b.name, 'the class name', 20);
@@ -547,6 +620,14 @@ const ACTIONS = {
       const stopName = routeId && b.stop ? text(b.stop, 'the bus stop', 60) : '';
       await db.rows(`UPDATE students SET route_id = $2, stop_name = $3 WHERE id = $1`, s.id, routeId, stopName);
     })],
+  'students/profile': [['principal'], (me, b) =>
+    asSchool(me.school_id, async (db) => {
+      const s = (await db.one(`SELECT id FROM students WHERE id = $1 AND active`, whole(b.id, 'the student'))) ?? stop(404, 'That student was not found.');
+      await db.rows(
+        `UPDATE students SET admission_no = $2, dob = $3::date, blood_group = $4, address = $5, photo_url = coalesce(nullif($6, ''), photo_url) WHERE id = $1`,
+        s.id, optText(b.admission_no, 40), optDate(b.dob, 'date of birth'), optText(b.blood_group, 15), optText(b.address, 200), dataUrl(b.photo_url, 400_000),
+      );
+    })],
 
   'staff/add': [['principal'], (me, b) =>
     asSchool(me.school_id, async (db) => {
@@ -556,6 +637,45 @@ const ACTIONS = {
   'staff/on': [['principal'], (me, b) =>
     asSchool(me.school_id, (db) =>
       db.rows(`UPDATE users SET active = $2 WHERE id = $1 AND role = ANY($3::text[])`, whole(b.id, 'the person'), flag(b.value), STAFF_ROLES).then(() => {}))],
+  'staff/attendance': [['principal'], (me, b) =>
+    asSchool(me.school_id, async (db) => {
+      const u = (await db.one(`SELECT id FROM users WHERE id = $1 AND role = ANY($2::text[]) AND active`, whole(b.user, 'the staff member'), STAFF_ROLES)) ?? stop(404, 'Staff member not found.');
+      const status = pick(b.status, ['Present', 'Absent', 'Half-day', 'Leave'], 'attendance status');
+      const dayVal = optDate(b.day, 'date') || today();
+      await db.rows(
+        `INSERT INTO staff_attendance (school_id, user_id, day, status, marked_by) VALUES ($1, $2, $3::date, $4, $5)
+         ON CONFLICT (user_id, day) DO UPDATE SET status = excluded.status, marked_by = excluded.marked_by, marked_at = now()`,
+        me.school_id, u.id, dayVal, status, me.id);
+    })],
+  'salary/add': [MANAGERS, (me, b) =>
+    asSchool(me.school_id, async (db) => {
+      const u = (await db.one(`SELECT id, name FROM users WHERE id = $1 AND role = ANY($2::text[])`, whole(b.user, 'the staff member'), STAFF_ROLES)) ?? stop(404, 'Staff member not found.');
+      const mon = /^\d{4}-\d\d$/.test(String(b.month ?? '')) ? String(b.month) : stop(400, 'Use YYYY-MM month.');
+      const basic = whole(b.basic, 'basic salary', 0, 10000000);
+      const bonus = whole(b.bonus ?? 0, 'bonus', 0, 10000000);
+      const deduction = whole(b.deduction ?? 0, 'deduction', 0, 10000000);
+      const net = Math.max(0, basic + bonus - deduction);
+      const paidOn = optDate(b.paid_on, 'paid date') || today();
+      const method = pick(b.method || 'Bank transfer', ['Cash', 'UPI', 'Cheque', 'Bank transfer'], 'payment method');
+      await db.rows(
+        `INSERT INTO salary_slips (school_id, user_id, month, basic, bonus, deduction, net, paid_on, method, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::date, $9, $10)
+         ON CONFLICT (user_id, month) DO UPDATE SET basic = excluded.basic, bonus = excluded.bonus, deduction = excluded.deduction, net = excluded.net, paid_on = excluded.paid_on, method = excluded.method`,
+        me.school_id, u.id, mon, basic, bonus, deduction, net, paidOn, method, me.id);
+      await notifyUsers(db, me.school_id, [u.id], `Salary slip: ${mon}`, `Net salary ₹${net.toLocaleString('en-IN')} credited (${method}).`, 'Salary');
+    })],
+  'enquiries/add': [['principal'], (me, b) =>
+    asSchool(me.school_id, (db) =>
+      db.rows(
+        `INSERT INTO enquiries (school_id, student_name, applying_class, parent_name, phone, notes) VALUES ($1, $2, $3, $4, $5, $6)`,
+        me.school_id, text(b.student_name, 'student name', 80), text(b.applying_class, 'class', 30), text(b.parent_name, 'parent name', 80), loginName(b.phone), optText(b.notes, 250),
+      ).then(() => {}))],
+  'enquiries/status': [['principal'], (me, b) =>
+    asSchool(me.school_id, (db) =>
+      db.rows(
+        `UPDATE enquiries SET status = $2 WHERE id = $1`,
+        whole(b.id, 'the enquiry'), pick(b.status, ['New', 'Contacted', 'Visited', 'Admitted', 'Closed'], 'status'),
+      ).then(() => {}))],
   'users/reset': [['principal'], async (me, b) => {
     const u = await asSchool(me.school_id, (db) =>
       db.one(`SELECT id, name, login FROM users WHERE id = $1 AND role IN ('teacher', 'accountant', 'parent', 'student', 'driver', 'librarian')`, whole(b.id, 'the person')));
@@ -582,7 +702,7 @@ const ACTIONS = {
     })],
   'attendance/subject': [['teacher'], (me, b) =>
     asSchool(me.school_id, async (db) => {
-      const c = await teachersClass(db, me, b.class);
+      const c = await teachersClass(db, me, b.class, true);
       const subject = text(b.subject, 'the subject', 50);
       const period = whole(b.period, 'the period', 1, 12);
       if (!Array.isArray(b.absent)) stop(400, 'Check the absent list.');
@@ -602,13 +722,15 @@ const ACTIONS = {
     })],
   notices: [['principal', 'teacher'], (me, b) =>
     asSchool(me.school_id, async (db) => {
-      const c = b.class ? await teachersClass(db, me, b.class) : null;
+      const c = b.class ? await teachersClass(db, me, b.class, true) : null;
       if (!c && me.role === 'teacher') stop(400, 'Choose a class.');
       const kind = me.role === 'teacher' ? pick(b.kind, ['Homework', 'Notice'], 'homework or notice') : 'Notice';
       const body = text(b.body, 'the message', 1000);
+      const attData = dataUrl(b.attachment_data, 900_000, true);
+      const attName = attData ? optText(b.attachment_name || 'attachment', 80) : '';
       await db.rows(
-        `INSERT INTO notices (school_id, class_id, kind, body, by_id) VALUES ($1, $2, $3, $4, $5)`,
-        me.school_id, c?.id ?? null, kind, body, me.id);
+        `INSERT INTO notices (school_id, class_id, kind, body, attachment_name, attachment_data, by_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        me.school_id, c?.id ?? null, kind, body, attName, attData, me.id);
       if (c) {
         const kids = (await db.rows(`SELECT id FROM students WHERE class_id = $1 AND active`, c.id)).map((s) => s.id);
         await notifyUsers(db, me.school_id, await studentTargets(db, kids), `${kind} for ${c.name}`, body.slice(0, 140), kind);
@@ -647,7 +769,7 @@ const ACTIONS = {
 
   'exams/add': [['principal', 'teacher'], (me, b) =>
     asSchool(me.school_id, async (db) => {
-      const c = await teachersClass(db, me, b.class);
+      const c = await teachersClass(db, me, b.class, true);
       const title = text(b.title, 'the exam title', 60);
       const examDate = date(b.exam_date, 'the exam date');
       const maxMarks = whole(b.max_marks ?? 100, 'maximum marks', 1, 1000);
@@ -660,7 +782,7 @@ const ACTIONS = {
   'exams/marks': [['principal', 'teacher'], (me, b) =>
     asSchool(me.school_id, async (db) => {
       const exam = (await db.one(`SELECT id, class_id, title, max_marks FROM exams WHERE id = $1`, whole(b.exam, 'the exam'))) ?? stop(404, 'Exam not found.');
-      await teachersClass(db, me, exam.class_id);
+      await teachersClass(db, me, exam.class_id, true);
       const subject = text(b.subject, 'the subject', 50);
       const maxMarks = whole(b.max_marks ?? exam.max_marks, 'maximum marks', 1, 1000);
       const entries = Array.isArray(b.entries) ? b.entries : [{ student: b.student, marks: b.marks }];
@@ -687,24 +809,50 @@ const ACTIONS = {
       const c = b.class ? await classIn(db, b.class) : null;
       const title = text(b.title, 'the fee’s name', 40);
       const amount = whole(b.amount, 'the amount', 1, 10000000);
+      const discount = whole(b.discount ?? 0, 'the discount', 0, 10000000);
+      const fine = whole(b.fine ?? 0, 'the fine', 0, 10000000);
       const dueOn = date(b.due_on, 'the last date');
       const done = await db.rows(
-        `INSERT INTO fees (school_id, student_id, title, amount, due_on)
-         SELECT $1, id, $2, $3::int, $4::date FROM students WHERE active AND ($5::int IS NULL OR class_id = $5::int)
+        `INSERT INTO fees (school_id, student_id, title, amount, discount, fine, due_on)
+         SELECT $1, id, $2, $3::int, $4::int, $5::int, $6::date FROM students WHERE active AND ($7::int IS NULL OR class_id = $7::int)
          ON CONFLICT (student_id, title) DO NOTHING RETURNING student_id`,
-        me.school_id, title, amount, dueOn, c?.id ?? null);
+        me.school_id, title, amount, discount, fine, dueOn, c?.id ?? null);
       if (!done.length) stop(409, 'No student needed this fee. They may already have one with this name.');
-      await notifyUsers(db, me.school_id, await studentTargets(db, done.map((r) => r.student_id)), `New fee: ${title}`, `₹${amount.toLocaleString('en-IN')} due by ${dueOn}.`, 'Fee');
+      const net = Math.max(0, amount - discount + fine);
+      await notifyUsers(db, me.school_id, await studentTargets(db, done.map((r) => r.student_id)), `New fee: ${title}`, `₹${net.toLocaleString('en-IN')} due by ${dueOn}.`, 'Fee');
       return { added: done.length };
+    })],
+  'fees/adjust': [MANAGERS, (me, b) =>
+    asSchool(me.school_id, async (db) => {
+      const id = whole(b.fee, 'the fee');
+      const f = (await db.one(`SELECT amount FROM fees WHERE id = $1 FOR UPDATE`, id)) ?? stop(404, 'That fee was not found.');
+      const discount = whole(b.discount ?? 0, 'discount', 0, f.amount);
+      const fine = whole(b.fine ?? 0, 'late fine', 0, 10000000);
+      const net = Math.max(0, f.amount - discount + fine);
+      const { paid } = await db.one(`SELECT coalesce(sum(amount), 0)::int AS paid FROM payments WHERE fee_id = $1 AND NOT cancelled`, id);
+      if (net < paid) stop(400, `Cannot set payable below already paid ₹${paid.toLocaleString('en-IN')}.`);
+      await db.rows(`UPDATE fees SET discount = $2, fine = $3 WHERE id = $1`, id, discount, fine);
+    })],
+  'fees/remind': [MANAGERS, (me, b) =>
+    asSchool(me.school_id, async (db) => {
+      const unpaid = await db.rows(
+        `SELECT f.student_id, f.title, ${NET_FEE}::int AS net_amount, ${PAID} AS paid, f.due_on::text
+         FROM fees f JOIN students s ON s.id = f.student_id WHERE s.active`);
+      const dueRows = unpaid.filter((r) => r.paid < r.net_amount);
+      if (!dueRows.length) return { reminded: 0 };
+      const targets = await studentTargets(db, dueRows.map((r) => r.student_id));
+      await notifyUsers(db, me.school_id, targets, 'Fee Payment Reminder', 'You have pending school fees due. Please pay online or at the school office.', 'Fee');
+      return { reminded: new Set(dueRows.map((r) => r.student_id)).size };
     })],
   'payments/add': [MANAGERS, (me, b) =>
     asSchool(me.school_id, async (db) => {
       const id = whole(b.fee, 'the fee');
       // Locking the fee stops two people from recording the same money at once.
-      const f = (await db.one(`SELECT amount, student_id, title FROM fees WHERE id = $1 FOR UPDATE`, id)) ?? stop(404, 'That fee was not found.');
+      const f = (await db.one(`SELECT amount, discount, fine, student_id, title FROM fees WHERE id = $1 FOR UPDATE`, id)) ?? stop(404, 'That fee was not found.');
+      const net = Math.max(0, f.amount - f.discount + f.fine);
       const { paid } = await db.one(`SELECT coalesce(sum(amount), 0)::int AS paid FROM payments WHERE fee_id = $1 AND NOT cancelled`, id);
       const amount = whole(b.amount, 'the amount');
-      if (amount > f.amount - paid) stop(400, `Only ₹${(f.amount - paid).toLocaleString('en-IN')} is left on this fee.`);
+      if (amount > net - paid) stop(400, `Only ₹${(net - paid).toLocaleString('en-IN')} is left on this fee.`);
       const { receipt } = await db.one(`UPDATE schools SET last_receipt = last_receipt + 1 WHERE id = $1 RETURNING last_receipt AS receipt`, me.school_id);
       await db.rows(
         `INSERT INTO payments (school_id, fee_id, receipt, amount, method, taken_by) VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -716,13 +864,14 @@ const ACTIONS = {
     asSchool(me.school_id, async (db) => {
       const id = whole(b.fee, 'the fee');
       const f = (await db.one(
-        `SELECT f.amount, f.student_id, f.title, s.parent_id, s.student_user_id
+        `SELECT f.amount, f.discount, f.fine, f.student_id, f.title, s.parent_id, s.student_user_id
          FROM fees f JOIN students s ON s.id = f.student_id WHERE f.id = $1 AND s.active FOR UPDATE`, id)) ?? stop(404, 'That fee was not found.');
       const allowed = me.role === 'parent' ? f.parent_id === me.id : f.student_user_id === me.id;
       if (!allowed) stop(403, 'You can pay only your own fees.');
+      const net = Math.max(0, f.amount - f.discount + f.fine);
       const { paid } = await db.one(`SELECT coalesce(sum(amount), 0)::int AS paid FROM payments WHERE fee_id = $1 AND NOT cancelled`, id);
-      const amount = whole(b.amount ?? (f.amount - paid), 'the amount');
-      if (amount > f.amount - paid) stop(400, `Only ₹${(f.amount - paid).toLocaleString('en-IN')} is left on this fee.`);
+      const amount = whole(b.amount ?? (net - paid), 'the amount');
+      if (amount > net - paid) stop(400, `Only ₹${(net - paid).toLocaleString('en-IN')} is left on this fee.`);
       const method = b.method === 'Bank transfer' || b.method === 'NetBanking' ? 'Bank transfer' : 'UPI';
       const { receipt } = await db.one(`UPDATE schools SET last_receipt = last_receipt + 1 WHERE id = $1 RETURNING last_receipt AS receipt`, me.school_id);
       await db.rows(
@@ -923,10 +1072,75 @@ async function changePassword(me, b, token) {
   });
 }
 
+async function requestOtp(b, ip) {
+  const login = loginName(b.login);
+  const keys = [`otp:${login}`, `ip:${ip}`];
+  const info = await asSystem(async (db) => {
+    await db.rows(`SELECT pg_advisory_xact_lock(727004, hashtext($1))`, login);
+    await db.rows(`DELETE FROM login_tries WHERE at < now() - interval '15 minutes'`);
+    const { a, b: c } = await db.one(
+      `SELECT count(*) FILTER (WHERE key = $1)::int AS a, count(*) FILTER (WHERE key = $2)::int AS b FROM login_tries`, ...keys);
+    if (a >= 5 || c >= 40) stop(429, 'Too many OTP requests. Wait 15 minutes.');
+    await db.rows(`INSERT INTO login_tries (key) VALUES ($1), ($2)`, ...keys);
+    const u = await db.one(
+      `SELECT u.id, u.school_id, u.name, u.login, u.active, s.active AS school_on FROM users u LEFT JOIN schools s ON s.id = u.school_id WHERE u.login = $1`, login);
+    if (!u || !u.active || u.school_on === false) return null;
+    const code = String(crypto.randomInt(100000, 999999));
+    await db.rows(
+      `INSERT INTO password_otps (login, code_hash, expires_at, tries) VALUES ($1, $2, now() + interval '10 minutes', 0)
+       ON CONFLICT (login) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0, created_at = now()`,
+      login, sha(code));
+    return { ...u, code };
+  });
+  let delivered = false;
+  if (info && process.env.OTP_WEBHOOK_URL) {
+    try {
+      const r = await fetch(process.env.OTP_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login: info.login, name: info.name, code: info.code }),
+      });
+      delivered = r.ok;
+    } catch {}
+  }
+  return {
+    requested: true,
+    delivered,
+    message: delivered
+      ? 'A 6-digit OTP has been sent to your registered contact.'
+      : 'OTP generated. Ask your school office or configure OTP_WEBHOOK_URL for automated SMS/Email delivery.',
+  };
+}
+
+async function verifyOtp(b) {
+  const login = loginName(b.login);
+  const code = text(b.code, 'the 6-digit OTP', 10);
+  const newPass = goodPassword(b.password);
+  const hash = await hashPassword(newPass);
+  return asSystem(async (db) => {
+    await db.rows(`SELECT pg_advisory_xact_lock(727004, hashtext($1))`, login);
+    const row = await db.one(`SELECT code_hash, expires_at, tries FROM password_otps WHERE login = $1`, login);
+    if (!row || new Date(row.expires_at) < new Date()) stop(400, 'OTP expired or not requested. Request a new OTP.');
+    if (row.tries >= 5) stop(429, 'Too many wrong OTP tries. Request a new OTP.');
+    if (!sameText(sha(code), row.code_hash)) {
+      await db.rows(`UPDATE password_otps SET tries = tries + 1 WHERE login = $1`, login);
+      stop(401, 'Invalid OTP code.');
+    }
+    const u = await db.one(`SELECT u.id, u.active, s.active AS school_on FROM users u LEFT JOIN schools s ON s.id = u.school_id WHERE u.login = $1`, login);
+    if (!u || !u.active || u.school_on === false) stop(403, 'Account is inactive.');
+    await db.rows(`UPDATE users SET password_hash = $2, must_change = false WHERE id = $1`, u.id, hash);
+    await db.rows(`DELETE FROM sessions WHERE user_id = $1`, u.id);
+    await db.rows(`DELETE FROM password_otps WHERE login = $1`, login);
+    return startSession(db, u.id);
+  });
+}
+
 /* ---------- entry point: returns { data, token } ---------- */
 export async function handle({ method, path, body, token, ip = 'unknown', local = false }) {
   if (method === 'POST' && path === 'login') return { data: {}, token: await signIn(body, ip) };
   if (method === 'POST' && path === 'setup') return { data: {}, token: await firstOwner(body, local) };
+  if (method === 'POST' && path === 'otp/request') return { data: await requestOtp(body, ip) };
+  if (method === 'POST' && path === 'otp/verify') return { data: {}, token: await verifyOtp(body) };
   const me = await whoIs(token);
   if (method === 'POST' && path === 'logout') {
     if (token) await asSystem((db) => db.rows(`DELETE FROM sessions WHERE token_hash = $1`, sha(token)));

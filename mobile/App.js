@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
@@ -25,8 +27,36 @@ function Ghanti() {
       web.current?.goBack();
       return true;
     });
-    return () => sub.remove();
+    async function handleMessage(event) {
+    try {
+      const msg = JSON.parse(event.nativeEvent.data);
+      if (msg?.type === 'print' && msg.html) {
+        const { uri } = await Print.printToFileAsync({ html: msg.html });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: msg.title || 'Evidyalaya PDF', UTI: 'com.adobe.pdf' });
+        } else {
+          await Print.printAsync({ html: msg.html });
+        }
+      }
+    } catch {}
+  }
+
+  return () => sub.remove();
   }, []);
+
+  async function handleMessage(event) {
+    try {
+      const msg = JSON.parse(event.nativeEvent.data);
+      if (msg?.type === 'print' && msg.html) {
+        const { uri } = await Print.printToFileAsync({ html: msg.html });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: msg.title || 'Evidyalaya PDF', UTI: 'com.adobe.pdf' });
+        } else {
+          await Print.printAsync({ html: msg.html });
+        }
+      }
+    } catch {}
+  }
 
   return (
     <View style={[styles.app, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
@@ -50,8 +80,9 @@ function Ghanti() {
           ref={web}
           style={styles.web}
           source={{ uri: `${SERVER}/#app` }}
-          // Lets the page know it is inside the phone app.
-          onMessage={() => {}}
+          // Lets the page know it is inside the phone app and supports native PDF print/share.
+          onMessage={handleMessage}
+          allowsBackForwardNavigationGestures
           bounces={false}
           overScrollMode="never"
           setSupportMultipleWindows={false}
@@ -70,6 +101,20 @@ function Ghanti() {
 }
 
 export default function App() {
+  async function handleMessage(event) {
+    try {
+      const msg = JSON.parse(event.nativeEvent.data);
+      if (msg?.type === 'print' && msg.html) {
+        const { uri } = await Print.printToFileAsync({ html: msg.html });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: msg.title || 'Evidyalaya PDF', UTI: 'com.adobe.pdf' });
+        } else {
+          await Print.printAsync({ html: msg.html });
+        }
+      }
+    } catch {}
+  }
+
   return (
     <SafeAreaProvider>
       <Ghanti />

@@ -57,18 +57,77 @@ const fold = (id, title, inside) => `<details data-id="${id}" ${ui.open.has(id) 
 const LOGIN = 'maxlength="100" autocapitalize="none" autocomplete="off" spellcheck="false"';
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const ROUTE_STATES = ['Parked', 'On route', 'Reached school', 'Completed'];
-const notices = (list) => list.length ? `<ul class="list">${list.map((n) => `<li><span><strong>${n.kind}${n.class ? ' for ' + esc(n.class) : ' for everyone'}</strong><br>${esc(n.body)}<br><small>${esc(n.by)}, ${day(n.day)}</small></span></li>`).join('')}</ul>` : '<p>Nothing here yet.</p>';
+const notices = (list) => list.length ? `<ul class="list">${list.map((n) => `<li><span><strong>${n.kind}${n.class ? ' for ' + esc(n.class) : ' for everyone'}</strong><br>${esc(n.body)}${n.attachment_data ? (n.attachment_data.startsWith('data:image/') ? `<br><img class="att-img" src="${n.attachment_data}" alt="${esc(n.attachment_name)}">` : `<br><a class="btn" style="margin-top:8px" href="${n.attachment_data}" download="${esc(n.attachment_name || 'worksheet.pdf')}">Download ${esc(n.attachment_name || 'Attachment')}</a>`) : ''}<br><small>${esc(n.by)}, ${day(n.day)}</small></span></li>`).join('')}</ul>` : '<p>Nothing here yet.</p>';
 const loginsBox = () => !ui.logins ? '' : `<div class="ask"><h3>Write these down now</h3><p>First passwords are shown only once. Each person picks a new one when they sign in.</p><ul>${ui.logins.map((l) => `<li>${esc(l.name)}<br>Login <code>${esc(l.login)}</code><br>Password <code>${esc(l.password)}</code></li>`).join('')}</ul><div class="row"><button class="main" data-do="copy">Copy all</button><button data-do="noted">I have saved them</button></div></div>`;
-const initials = (n) => String(n || 'G').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'G';
+const initials = (n) => String(n || 'E').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'E';
 const gradeOf = (pct) => pct >= 90 ? 'A+' : pct >= 80 ? 'A' : pct >= 70 ? 'B' : pct >= 60 ? 'C' : pct >= 40 ? 'D' : 'F';
+const netOf = (f) => f.net_amount ?? Math.max(0, f.amount - (f.discount || 0) + (f.fine || 0));
 
-function openPrint(html) { $('print-body').innerHTML = html; $('print-sheet').hidden = false; }
+let printMeta = { title: 'Evidyalaya Document', html: '', share: '' };
+function wrapDoc(title, bodyHtml) {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>body{font-family:system-ui,sans-serif;color:#14175e;padding:24px;max-width:740px;margin:auto}h2{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:2px solid #14175e;padding:8px;text-align:left}th{background:#ffc21a}dl{display:grid;grid-template-columns:auto 1fr;border-top:4px solid #14175e;margin:14px 0}dt,dd{margin:0;padding:8px 0;border-bottom:1px solid #14175e}dd{font-weight:700;text-align:right}.doc-brand{display:flex;gap:14px;align-items:center;border-bottom:3px solid #14175e;padding-bottom:12px;margin-bottom:14px}.doc-logo{width:56px;height:56px;object-fit:contain}.doc-sign{margin-top:24px;display:flex;justify-content:flex-end;text-align:center}.doc-sign img{max-height:52px;display:block;margin:0 auto 4px}.idcard{border:3px solid #14175e}.idcard-head{background:#14175e;color:#fff;padding:12px 16px;display:flex;justify-content:space-between}.idcard-body{padding:16px;display:flex;gap:14px;align-items:center}.avatar{width:72px;height:72px;border:3px solid #14175e;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#ffc21a;font-weight:800;font-size:24px}.avatar img{width:100%;height:100%;object-fit:cover}</style></head><body>${bodyHtml}</body></html>`;
+}
+function openPrint(html, title = 'Evidyalaya Document', share = '') {
+  printMeta = { title, html, share: share || `${title} — ${D.me.school}` };
+  $('print-body').innerHTML = html;
+  $('print-sheet').hidden = false;
+}
 $('print-close').onclick = () => ($('print-sheet').hidden = true);
-$('print-now').onclick = () => window.print();
+$('print-now').onclick = () => {
+  if (phone) {
+    try { phone.postMessage(JSON.stringify({ type: 'print', title: printMeta.title, html: wrapDoc(printMeta.title, printMeta.html) })); return; } catch {}
+  }
+  window.print();
+};
+$('print-dl').onclick = () => {
+  const blob = new Blob([wrapDoc(printMeta.title, printMeta.html)], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = printMeta.title.replace(/[^a-z0-9_-]+/gi, '_') + '.html'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('print-wa').onclick = async () => {
+  if (navigator.share) { try { await navigator.share({ title: printMeta.title, text: printMeta.share }); return; } catch {} }
+  window.open('https://wa.me/?text=' + encodeURIComponent(printMeta.share), '_blank');
+};
+
+function downloadCsv(filename, rows) {
+  const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function compressFile(file, allowPdf = false, maxW = 360) {
+  if (!file) return null;
+  if (file.type === 'application/pdf') {
+    if (!allowPdf) throw new Error('Choose an image file.');
+    if (file.size > 600_000) throw new Error('Keep PDF under 600 KB.');
+    return await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res({ name: file.name, data: r.result }); r.onerror = rej; r.readAsDataURL(file); });
+  }
+  if (!file.type.startsWith('image/')) throw new Error('Choose an image or PDF file.');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const scale = Math.min(1, maxW / img.width);
+    const cv = document.createElement('canvas'); cv.width = Math.round(img.width * scale); cv.height = Math.round(img.height * scale);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+    return { name: file.name, data: cv.toDataURL(type, 0.82) };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+const docHeader = (label) => {
+  const s = D.school_info || {};
+  return `<div class="doc-brand">${s.logo_url ? `<img class="doc-logo" src="${s.logo_url}" alt="Logo">` : ''}<div><p style="font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red)">${esc(label)}</p><h2>${esc(D.me.school)}</h2>${s.address || s.phone ? `<small>${esc(s.address || '')}${s.address && s.phone ? ' &bull; ' : ''}${esc(s.phone || '')}</small>` : ''}</div></div>`;
+};
+const docFooter = () => {
+  const s = D.school_info || {};
+  return s.signature_url
+    ? `<div class="doc-sign"><div><img src="${s.signature_url}" alt="Principal Signature"><small>Principal Signature</small></div></div>`
+    : `<p class="note" style="margin-top:18px">Generated digitally by Evidyalaya App.</p>`;
+};
 
 const receiptDoc = (p) => `
-  <p style="font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red)">Official Fee Receipt</p>
-  <h2>${esc(D.me.school)}</h2>
+  ${docHeader('Official Fee Receipt')}
   <p class="note">Receipt #${p.receipt} &bull; Date: ${day(p.day)}</p>
   <dl class="sums" style="margin-top:18px">
     <dt>Student</dt><dd>${esc(p.student || p.name || '')}${p.class ? ` (${esc(p.class)})` : ''}</dd>
@@ -77,14 +136,13 @@ const receiptDoc = (p) => `
     <dt>Amount Paid</dt><dd>${rs(p.amount)}</dd>
     ${p.by ? `<dt>Recorded By</dt><dd>${esc(p.by)}</dd>` : ''}
   </dl>
-  <p class="note" style="margin-top:16px">Generated digitally by Evidyalaya App. No physical signature required.</p>`;
+  ${docFooter()}`;
 
 const reportDoc = (exam, student, marks) => {
   const got = marks.reduce((a, m) => a + m.marks, 0), max = marks.reduce((a, m) => a + m.max_marks, 0);
   const pct = max ? Math.round((got / max) * 1000) / 10 : 0;
   return `
-    <p style="font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red)">Report Card</p>
-    <h2>${esc(D.me.school)}</h2>
+    ${docHeader('Report Card')}
     <p class="note">${esc(exam.title)} &bull; ${day(exam.exam_date)}</p>
     <dl class="sums" style="margin-top:14px">
       <dt>Student</dt><dd>${esc(student.name)}</dd>
@@ -94,32 +152,68 @@ const reportDoc = (exam, student, marks) => {
       ${marks.map((m) => `<tr><td>${esc(m.subject)}</td><td>${m.marks}</td><td>${m.max_marks}</td><td>${gradeOf(m.max_marks ? (m.marks / m.max_marks) * 100 : 0)}</td></tr>`).join('')}
       <tr><th>Total</th><th>${got}</th><th>${max}</th><th>${pct}% (${gradeOf(pct)})</th></tr>
     </tbody></table></div>
-    <p><strong>Result:</strong> ${pct >= 40 ? 'PASS' : 'NEEDS IMPROVEMENT'}</p>`;
+    <p><strong>Result:</strong> ${pct >= 40 ? 'PASS' : 'NEEDS IMPROVEMENT'}</p>
+    ${docFooter()}`;
 };
 
 const certDoc = (k, studentName, className, roll) => `
-  <p style="font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--red)">${k.kind === 'TC' ? 'Transfer Certificate' : 'Bonafide Certificate'}</p>
-  <h2>${esc(D.me.school)}</h2>
+  ${docHeader(k.kind === 'TC' ? 'Transfer Certificate' : 'Bonafide Certificate')}
   <p class="note">Certificate No: #${k.cert_no} &bull; Issued Date: ${day(k.day)}</p>
   <p style="margin-top:20px;font-size:19px;line-height:1.6">
     This is to certify that <strong>${esc(studentName)}</strong> (Roll No. <strong>${roll}</strong>) is a bonafide student of class <strong>${esc(className)}</strong> at <strong>${esc(D.me.school)}</strong>.
   </p>
   <p style="margin-top:12px"><strong>Purpose:</strong> ${esc(k.reason)}</p>
-  <p class="note" style="margin-top:28px">Authorized digitally by Principal, ${esc(D.me.school)}.</p>`;
+  ${docFooter()}`;
+
+const salaryDoc = (p) => `
+  ${docHeader('Salary Slip')}
+  <p class="note">Month: ${esc(p.month)} &bull; Paid on ${day(p.paid_on)}</p>
+  <dl class="sums" style="margin-top:14px">
+    <dt>Employee</dt><dd>${esc(p.staff_name || D.me.name)} (${esc(p.role || D.me.role)})</dd>
+    <dt>Basic</dt><dd>${rs(p.basic)}</dd>
+    <dt>Bonus</dt><dd>${rs(p.bonus)}</dd>
+    <dt>Deduction</dt><dd>${rs(p.deduction)}</dd>
+    <dt>Net Paid (${esc(p.method)})</dt><dd>${rs(p.net)}</dd>
+  </dl>
+  ${docFooter()}`;
 
 const idCardHtml = (s, printable = false) => `
   <div class="idcard">
-    <div class="idcard-head"><strong>${esc(D.me.school)}</strong><span class="pill" style="background:var(--bus);color:var(--ink);border-color:var(--bus)">ID: GH-${s.id}</span></div>
+    <div class="idcard-head"><strong>${esc(D.me.school)}</strong><span class="pill" style="background:var(--bus);color:var(--ink);border-color:var(--bus)">ID: ${esc(s.admission_no || ('EV-' + s.id))}</span></div>
     <div class="idcard-body">
-      <div class="avatar">${esc(initials(s.name))}</div>
+      <div class="avatar">${s.photo_url ? `<img src="${s.photo_url}" alt="${esc(s.name)}">` : esc(initials(s.name))}</div>
       <div>
         <h3>${esc(s.name)}</h3>
         <p>${esc(s.class)} &bull; Roll No. ${s.roll}</p>
+        ${s.dob || s.blood_group ? `<small>${s.dob ? 'DOB: ' + esc(s.dob) : ''}${s.dob && s.blood_group ? ' &bull; ' : ''}${s.blood_group ? 'Blood: ' + esc(s.blood_group) : ''}</small><br>` : ''}
         ${s.parent_name ? `<small>Parent: ${esc(s.parent_name)}${s.parent_phone ? ' (' + esc(s.parent_phone) + ')' : ''}</small><br>` : ''}
+        ${s.address ? `<small>${esc(s.address)}</small><br>` : ''}
         ${s.route_name ? `<small>Bus: ${esc(s.route_name)} (${esc(s.bus_no)})${s.stop_name ? ' &bull; ' + esc(s.stop_name) : ''}</small>` : ''}
       </div>
     </div>
   </div>${printable ? '' : `<button type="button" data-print="idcard" data-payload="${js(s)}" style="margin-bottom:18px">Print / Save ID Card (PDF)</button>`}`;
+
+const attendanceCalendar = (logs, studentId) => {
+  const ym = (D.today || '').slice(0, 7);
+  if (!ym) return '';
+  const [y, m] = ym.split('-').map(Number);
+  const days = new Date(y, m, 0).getDate();
+  const map = new Map((logs || []).filter((l) => l.student_id === studentId || l.student_id === undefined).map((l) => [l.day, l.present]));
+  let cells = '';
+  for (let d = 1; d <= days; d++) {
+    const k = `${ym}-${String(d).padStart(2, '0')}`;
+    const v = map.get(k);
+    cells += `<span class="${v === true ? 'cal-p' : v === false ? 'cal-a' : ''}">${d}${v === true ? ' P' : v === false ? ' A' : ''}</span>`;
+  }
+  return `<small>Monthly Calendar (${ym}) — Green: Present, Red: Absent</small><div class="cal">${cells}</div>`;
+};
+
+const collectionBox = () => {
+  const rows = D.collection_today || [];
+  if (!rows.length) return '';
+  const total = rows.reduce((a, r) => a + r.total, 0);
+  return `<div class="fact"><h3>Today’s Collection</h3><span class="big">${rs(total)}</span>${rows.map((r) => `${esc(r.method)}: ${rs(r.total)} (${r.count})`).join(' &bull; ')}</div>`;
+};
 
 const timetableBlock = (rows, canEdit = false, teachers = [], classes = []) => {
   const byDay = DAYS.map((d) => [d, rows.filter((r) => r.day_of_week === d)]).filter(([, list]) => list.length);
@@ -175,7 +269,12 @@ const bars = () => D.classes.filter((c) => c.asked).map((c) => ({ name: c.name, 
 const mine = () => ({ schools: [{ id: 1, name: D.me.school, on: true, students: D.classes?.reduce((a, c) => a + (c.students || 0), 0) || 0 }], sel: 1, stage: 'mine' });
 
 const SCREENS = {
-  account: () => ({ html: `<h2>Change your password</h2>${passwordForm()}` }),
+  account: () => {
+    const att = D.my_staff_attendance || [], slips = D.my_salary_slips || [];
+    return { ...mine(), html: `<h2>Change your password</h2>${passwordForm()}
+      ${att.length ? `<h2>My Attendance (${D.today.slice(0, 7)})</h2><ul class="list">${att.map((a) => `<li><span>${day(a.day)}</span><span class="pill ${a.status === 'Absent' ? 'due' : ''}">${esc(a.status)}</span></li>`).join('')}</ul>` : ''}
+      ${slips.length ? `<h2>My Salary Slips</h2><ul class="list">${slips.map((p) => `<li><span><strong>${esc(p.month)}</strong> &bull; ${rs(p.net)}<br><small>Paid ${day(p.paid_on)} (${esc(p.method)})</small></span><button type="button" data-print="salary" data-payload="${js(p)}">Slip PDF</button></li>`).join('')}</ul>` : ''}` };
+  },
 
   alerts() {
     const list = D.notifications || [], unread = list.filter((n) => !n.read).length;
@@ -207,10 +306,20 @@ const SCREENS = {
     const got = D.classes.reduce((a, c) => a + c.got, 0), asked = D.classes.reduce((a, c) => a + c.asked, 0);
     const pendingLeaves = (D.leaves || []).filter((l) => l.status === 'Pending').length;
     const pendingCerts = (D.certificates || []).filter((k) => k.status === 'Pending').length;
+    const openEnq = (D.enquiries || []).filter((e) => ['New', 'Contacted', 'Visited'].includes(e.status)).length;
+    const si = D.school_info || {};
     return { ...(asked ? { stage: 'bars', bars: bars() } : mine()), html: `${D.access === 'asked' ? `<div class="ask"><h3>Evidyalaya’s owner asks to view your student names</h3><p>Say no if you did not ask for help.</p><div class="row">${act('Allow', 'access', { value: true }, { cls: 'main', ok: 'Access allowed' })}${act('Say no', 'access', { value: false }, { ok: 'Access refused' })}</div></div>` : D.access === 'yes' ? `<div class="ask"><h3>Evidyalaya’s owner can view your student names</h3><p>${D.last_look ? 'Last viewed ' + day(D.last_look) + ' at ' + D.last_look.slice(11) + '.' : 'Not viewed yet.'}</p><div class="row">${act('Stop access', 'access', { value: false }, { ok: 'Access stopped' })}</div></div>` : ''}
       <h2>${day(D.today)}</h2>${D.classes.length ? `<ul class="list">${D.classes.map((c) => `<li><span>${esc(c.name)}<br><small>${!c.students ? 'No students yet' : !c.teacher_id ? 'No teacher yet' : c.marked ? `${c.marked - c.absent} of ${c.marked} present` : 'Attendance not sent yet'}</small></span>${c.marked ? (c.absent ? `<span class="pill due">${c.absent} absent</span>` : '<span class="pill">All present</span>') : ''}</li>`).join('')}</ul>` : '<p>Start in Students: add a class, then its children. After that, add teachers in Staff.</p><a class="btn main" href="#app-students" style="margin-top:16px">Add the first class</a>'}
-      ${pendingLeaves || pendingCerts ? `<div class="fact"><h3>Pending requests</h3><p>${pendingLeaves} leave(s), ${pendingCerts} certificate(s). <a href="#app-requests">Review now</a></p></div>` : ''}
-      ${asked ? `<div class="fact"><h3>Fees</h3><span class="big">${rs(got)}</span>received of ${rs(asked)}. The pencils show each class.</div>` : ''}` };
+      ${(D.attendance_log || []).length ? `<div style="margin-top:12px"><button type="button" data-do="exportAtt">Export Attendance CSV (Excel)</button></div>` : ''}
+      ${collectionBox()}
+      ${pendingLeaves || pendingCerts || openEnq ? `<div class="fact"><h3>Pending items</h3><p>${pendingLeaves} leave(s), ${pendingCerts} certificate(s), ${openEnq} admission enquiry(s). <a href="#app-requests">Review now</a></p></div>` : ''}
+      ${asked ? `<div class="fact"><h3>Fees</h3><span class="big">${rs(got)}</span>received of ${rs(asked)}. The pencils show each class.</div>` : ''}
+      ${fold('brand', 'School Logo, Signature &amp; Address (for PDFs)', form('school/profile',
+        field('School address', 'address', `maxlength="200" value="${esc(si.address || '')}" optional`) +
+        field('Office phone', 'phone', `maxlength="40" value="${esc(si.phone || '')}" optional`) +
+        `<label>Upload School Logo<input type="file" accept="image/*" data-img-to="f-logo"></label><input type="hidden" id="f-logo" name="logo_url" value="${esc(si.logo_url || '')}">` +
+        `<label>Upload Principal Signature<input type="file" accept="image/*" data-img-to="f-sign"></label><input type="hidden" id="f-sign" name="signature_url" value="${esc(si.signature_url || '')}">`,
+        'Save School Branding', { ok: 'School branding saved' }))}` };
   },
 
   students() {
@@ -225,18 +334,40 @@ const SCREENS = {
       ${c ? fold('one', `Add a student to ${esc(c.name)}`, form('students/add', `<div class="two">${field('Roll number', 'roll', 'type="number" min="1" max="9999" inputmode="numeric"')}${field('Student’s name', 'name', 'maxlength="80"', 'sname')}</div>` + field('Parent’s name', 'parent', 'maxlength="80"') + field('Parent’s mobile number', 'phone', LOGIN + ' inputmode="tel"'), 'Add student', { body: { class: c.id }, ok: 'Student added' }))
         + fold('many', `Paste many students into ${esc(c.name)}`, form('students/import', '<p class="note">One child on each line, copied from Excel or typed with commas: roll number, student, parent, parent’s mobile.</p><label for="f-lines">Students<textarea id="f-lines" name="lines" required placeholder="1, Student name, Parent name, 10-digit mobile"></textarea></label>', 'Add them all', { body: { class: c.id }, ok: 'Students added' })) : ''}
       ${D.classes.length > 1 && list.length ? fold('promote', `Promote ${esc(c.name)} to next class`, form('students/promote', choose('Move to class', 'to_class', D.classes.filter((x) => x.id !== c.id).map((x) => [x.id, x.name])) + `<label class="checkrow"><input type="checkbox" name="renumber" checked>Auto-renumber if roll numbers clash</label>`, `Promote all ${list.length} students`, { body: { from_class: c.id }, ok: 'Students promoted' })) : ''}
-      <ul class="list">${list.map((s) => `<li><span>${s.roll}. ${esc(s.name)}<br><small>${esc(s.parent)}, ${esc(s.phone)}${s.student_login ? ' &bull; Student ID: ' + esc(s.student_login) : ''}${s.route_name ? ' &bull; Bus: ' + esc(s.route_name) : ''}</small></span>${ui.kid === s.id ? `<div class="row">
+      <ul class="list">${list.map((s) => `<li><span>${s.roll}. ${esc(s.name)}<br><small>${esc(s.parent)}, ${esc(s.phone)}${s.admission_no ? ' &bull; Adm: ' + esc(s.admission_no) : ''}${s.student_login ? ' &bull; Student ID: ' + esc(s.student_login) : ''}${s.route_name ? ' &bull; Bus: ' + esc(s.route_name) : ''}</small></span>${ui.kid === s.id ? `<div class="row">
+        <button type="button" data-sprof="${s.id}">Photo &amp; Profile</button>
         ${s.student_user_id ? act('Reset student login', 'users/reset', { id: s.student_user_id }, { sure: 'Yes, replace student password' }) : `<button type="button" data-slogin="${s.id}">Make student login</button>`}
         ${routes.length ? `<button type="button" data-sroute="${s.id}">Assign bus</button>` : ''}
         ${act('New password for parent', 'users/reset', { id: s.parent_id }, { sure: 'Yes, replace it' })}
         ${act('Remove', 'students/remove', { id: s.id }, { cls: 'danger', ok: s.name + ' removed', undo: 'students/back' })}
       </div>
+      ${ui.sprof === s.id ? form('students/profile',
+        `<div class="two">${field('Admission No.', 'admission_no', `maxlength="40" value="${esc(s.admission_no || '')}" optional`)}${field('DOB', 'dob', `type="date" value="${esc(s.dob || '')}" optional`)}</div>` +
+        `<div class="two">${field('Blood Group', 'blood_group', `maxlength="15" placeholder="O+" value="${esc(s.blood_group || '')}" optional`)}${field('Address', 'address', `maxlength="200" value="${esc(s.address || '')}" optional`)}</div>` +
+        `<label>Student Photo<input type="file" accept="image/*" data-img-to="f-sphoto-${s.id}"></label><input type="hidden" id="f-sphoto-${s.id}" name="photo_url" value="">`,
+        'Save Profile', { body: { id: s.id }, ok: 'Profile updated' }) : ''}
       ${ui.slogin === s.id ? form('students/login', field('Student mobile number or email', 'login', LOGIN), 'Create Student Login', { body: { id: s.id }, ok: 'Student login created' }) : ''}
       ${ui.sroute === s.id ? form('students/route', choose('Bus route', 'route', [['', 'No bus'], ...routes.map((r) => [r.id, `${r.name} (${r.bus_no})`])], s.route_id) + field('Stop name', 'stop', `maxlength="60" value="${esc(s.stop_name || '')}" optional`), 'Save bus', { body: { id: s.id }, ok: 'Bus updated' }) : ''}` : `<button data-kid="${s.id}">More</button>`}</li>`).join('')}</ul>` };
   },
 
-  staff: () => ({ ...mine(), html: `<h2>Staff</h2>${fold('staff', 'Add teacher, accountant, driver or librarian', form('staff/add', field('Name', 'name', 'maxlength="80"') + field('Mobile number or email', 'login', LOGIN) + choose('Role', 'role', [['teacher', 'Teacher'], ['accountant', 'Accountant'], ['driver', 'Bus Driver'], ['librarian', 'Librarian']]), 'Add person', { ok: 'Person added' }))}
-      <ul class="list">${D.staff.map((p) => { const has = D.classes.filter((c) => c.teacher_id === p.id).map((c) => c.name).join(', '); const label = p.role === 'teacher' ? 'Teacher' + (has ? ' of ' + esc(has) : ', no class yet') : p.role[0].toUpperCase() + p.role.slice(1); return `<li><span>${esc(p.name)}<br><small>${label}, ${esc(p.login)}</small></span>${p.active ? '' : '<span class="pill stop">Left</span>'}${ui.kid === p.id ? `<div class="row">${act('New password', 'users/reset', { id: p.id }, { sure: 'Yes, replace it' })}${p.active ? act('Stop their login', 'staff/on', { id: p.id, value: false }, { cls: 'danger', sure: 'Yes, stop it', ok: 'Login stopped' }) : act('Allow login again', 'staff/on', { id: p.id, value: true }, { ok: 'Login works again' })}</div>` : `<button data-kid="${p.id}">More</button>`}</li>`; }).join('') || '<li>No staff yet.</li>'}</ul>` }),
+  staff() {
+    const attMap = new Map((D.staff_attendance || []).map((a) => [a.user_id, a.status]));
+    const activeStaff = D.staff.filter((p) => p.active);
+    const slips = D.salary_slips || [];
+    return { ...mine(), html: `<h2>Staff</h2>${fold('staff', 'Add teacher, accountant, driver or librarian', form('staff/add', field('Name', 'name', 'maxlength="80"') + field('Mobile number or email', 'login', LOGIN) + choose('Role', 'role', [['teacher', 'Teacher'], ['accountant', 'Accountant'], ['driver', 'Bus Driver'], ['librarian', 'Librarian']]), 'Add person', { ok: 'Person added' }))}
+      <ul class="list">${D.staff.map((p) => { const has = D.classes.filter((c) => c.teacher_id === p.id).map((c) => c.name).join(', '); const label = p.role === 'teacher' ? 'Teacher' + (has ? ' of ' + esc(has) : ', no class yet') : p.role[0].toUpperCase() + p.role.slice(1); const st = attMap.get(p.id); return `<li><span>${esc(p.name)}<br><small>${label}, ${esc(p.login)}</small></span>${st ? `<span class="pill ${st === 'Absent' ? 'due' : ''}">${esc(st)}</span>` : ''}${p.active ? '' : '<span class="pill stop">Left</span>'}${ui.kid === p.id ? `<div class="row">
+        ${p.active ? ['Present', 'Absent', 'Half-day', 'Leave'].map((s) => act(s, 'staff/attendance', { user: p.id, status: s }, { cls: st === s ? 'main' : '', ok: `${p.name}: ${s}` })).join('') : ''}
+        ${act('New password', 'users/reset', { id: p.id }, { sure: 'Yes, replace it' })}
+        ${p.active ? act('Stop their login', 'staff/on', { id: p.id, value: false }, { cls: 'danger', sure: 'Yes, stop it', ok: 'Login stopped' }) : act('Allow login again', 'staff/on', { id: p.id, value: true }, { ok: 'Login works again' })}
+      </div>` : `<button data-kid="${p.id}">More</button>`}</li>`; }).join('') || '<li>No staff yet.</li>'}</ul>
+      <h2>Payroll &amp; Salary Slips</h2>
+      ${activeStaff.length ? fold('sal', 'Create salary slip', form('salary/add',
+        `<div class="two">${choose('Staff member', 'user', activeStaff.map((p) => [p.id, `${p.name} (${p.role})`]))}${field('Month (YYYY-MM)', 'month', `maxlength="7" value="${D.today.slice(0, 7)}"`)}</div>` +
+        `<div class="two">${field('Basic, ₹', 'basic', 'type="number" min="0"')}${field('Bonus, ₹', 'bonus', 'type="number" min="0" value="0"')}</div>` +
+        `<div class="two">${field('Deduction, ₹', 'deduction', 'type="number" min="0" value="0"')}${choose('Method', 'method', ['Bank transfer', 'UPI', 'Cash', 'Cheque'].map((m) => [m, m]))}</div>`,
+        'Save &amp; Issue Slip', { ok: 'Salary slip issued' })) : ''}
+      ${slips.length ? `<ul class="list">${slips.map((p) => `<li><span><strong>${esc(p.staff_name)}</strong> (${esc(p.month)})<br><small>Net ${rs(p.net)} &bull; Paid ${day(p.paid_on)} via ${esc(p.method)}</small></span><button type="button" data-print="salary" data-payload="${js(p)}">Slip PDF</button></li>`).join('')}</ul>` : '<p>No salary slips issued yet.</p>'}` };
+  },
 
   timetable() {
     const role = D.me.role;
@@ -278,23 +409,31 @@ const SCREENS = {
     const got = D.classes.reduce((a, c) => a + c.got, 0), asked = D.classes.reduce((a, c) => a + c.asked, 0), q = ui.q.toLowerCase();
     const dues = D.dues.filter((d) => (d.name + ' ' + d.class + ' ' + d.title).toLowerCase().includes(q));
     return { ...(asked ? { stage: 'bars', bars: bars() } : mine()), html: `<h2>Fees</h2>${asked ? `<dl class="sums"><dt>Asked</dt><dd>${rs(asked)}</dd><dt>Received</dt><dd>${rs(got)}</dd><dt>Still due</dt><dd style="color:var(--red)">${rs(asked - got)}</dd></dl>` : `<p>${D.students.length ? 'No fee has been added yet.' : 'Add students first, then their fees.'}</p>`}
-      ${D.students.length ? fold('fee', 'Add a fee', form('fees/add', field('Fee name', 'title', 'maxlength="40" placeholder="Term 1"') + `<div class="two">${field('Amount for each student, ₹', 'amount', 'type="number" min="1" max="10000000" inputmode="numeric"')}${field('Last date', 'due_on', 'type="date"')}</div>` + choose('For', 'class', [['', 'The whole school'], ...D.classes.map((c) => [c.id, c.name])]), 'Add fee', { ok: 'Fee added' })) : ''}
+      ${collectionBox()}
+      ${D.students.length ? fold('fee', 'Add a fee', form('fees/add', field('Fee name', 'title', 'maxlength="40" placeholder="Term 1"') + `<div class="two">${field('Amount, ₹', 'amount', 'type="number" min="1" max="10000000" inputmode="numeric"')}${field('Last date', 'due_on', 'type="date"')}</div><div class="two">${field('Discount, ₹', 'discount', 'type="number" min="0" value="0" optional')}${field('Late fine, ₹', 'fine', 'type="number" min="0" value="0" optional')}</div>` + choose('For', 'class', [['', 'The whole school'], ...D.classes.map((c) => [c.id, c.name])]), 'Add fee', { ok: 'Fee added' })) : ''}
+      ${D.dues.length ? `<div class="row" style="margin-bottom:12px">${act('Remind All Unpaid Parents', 'fees/remind', {}, { cls: 'main', ok: 'Fee reminders sent' })}<button type="button" data-do="exportDues">Export Dues CSV</button></div>` : ''}
       ${D.dues.length ? '<h2>Still due</h2>' + field('Find a student', 'q', `type="search" data-find placeholder="Name, class or fee" value="${esc(ui.q)}" optional`) : asked ? '<h2>Everyone has paid</h2>' : ''}
-      <ul class="list">${dues.slice(0, 100).map((d) => `<li><span>${esc(d.name)}, ${esc(d.class)}<br><small>${esc(d.title)}, ${rs(d.amount - d.paid)} left, last date ${day(d.due_on)}</small></span>${d.due_on < today() ? '<span class="pill due">Late</span>' : ''}${ui.pay === d.id ? form('payments/add', `<div class="two">${field('Amount, ₹', 'amount', `type="number" min="1" max="${d.amount - d.paid}" value="${d.amount - d.paid}" inputmode="numeric"`, 'pay')}${choose('Paid by', 'method', ['Cash', 'UPI', 'Cheque', 'Bank transfer'].map((m) => [m, m]))}</div>`, 'Record payment', { body: { fee: d.id } }) : `<button data-pay="${d.id}">Take payment</button>`}</li>`).join('')}</ul>${dues.length > 100 ? `<p class="note" style="margin-top:12px">Showing 100 of ${num(dues.length)}. Search to find the rest.</p>` : ''}
+      <ul class="list">${dues.slice(0, 100).map((d) => { const net = netOf(d), left = net - d.paid; return `<li><span>${esc(d.name)}, ${esc(d.class)}<br><small>${esc(d.title)}: ${rs(left)} left${d.discount ? ` (Disc ${rs(d.discount)})` : ''}${d.fine ? ` (Fine ${rs(d.fine)})` : ''}, last date ${day(d.due_on)}</small></span>${d.due_on < today() ? '<span class="pill due">Late</span>' : ''}<div class="row">
+        ${ui.pay === d.id ? form('payments/add', `<div class="two">${field('Amount, ₹', 'amount', `type="number" min="1" max="${left}" value="${left}" inputmode="numeric"`, 'pay')}${choose('Paid by', 'method', ['Cash', 'UPI', 'Cheque', 'Bank transfer'].map((m) => [m, m]))}</div>`, 'Record payment', { body: { fee: d.id } }) : `<button data-pay="${d.id}">Take payment</button>`}
+        <button type="button" data-adj="${d.id}">Disc / Fine</button>
+        ${d.parent_phone ? `<a class="btn" href="https://wa.me/91${esc(d.parent_phone)}?text=${encodeURIComponent(`Namaste, fee ${d.title} of ₹${left} for ${d.name} (${d.class}) is due on ${d.due_on}. - ${D.me.school}`)}" target="_blank">WhatsApp</a>` : ''}
+      </div>
+      ${ui.adj === d.id ? form('fees/adjust', `<div class="two">${field('Discount, ₹', 'discount', `type="number" min="0" max="${d.amount}" value="${d.discount || 0}"`)}${field('Late fine, ₹', 'fine', `type="number" min="0" value="${d.fine || 0}"`)}</div>`, 'Update Fee', { body: { fee: d.id }, ok: 'Fee updated' }) : ''}
+      </li>`; }).join('')}</ul>${dues.length > 100 ? `<p class="note" style="margin-top:12px">Showing 100 of ${num(dues.length)}. Search to find the rest.</p>` : ''}
       ${D.payments.length ? `<h2>Latest receipts</h2><ul class="list">${D.payments.map((p) => `<li><span>Receipt ${p.receipt}, ${rs(p.amount)}<br><small>${esc(p.name)}, ${esc(p.title)}, ${p.method}, ${day(p.day)}, taken by ${esc(p.by)}</small></span>${p.cancelled ? '<span class="pill stop">Cancelled</span>' : `<button type="button" data-print="receipt" data-payload="${js(p)}">Receipt PDF</button>` + (D.me.role === 'principal' ? act('Cancel', 'payments/cancel', { id: p.id }, { cls: 'danger', sure: 'Yes, cancel it', ok: 'Receipt cancelled' }) : '')}</li>`).join('')}</ul>` : ''}` };
   },
 
   sfees() {
     if (!D.student) return { ...mine(), html: '<h2>No student linked</h2><p>Ask the school office to link your login.</p>' };
-    const fees = D.fees || [], left = fees.reduce((a, f) => a + f.amount - f.paid, 0), got = D.payments || [];
+    const fees = D.fees || [], left = fees.reduce((a, f) => a + netOf(f) - f.paid, 0), got = D.payments || [];
     return { ...mine(), html: `<h2>My Fees</h2>
       <div class="fact"><span class="big">${left ? rs(left) + ' due' : fees.length ? 'All paid' : 'No fees yet'}</span></div>
-      ${fees.filter((f) => f.paid < f.amount).map((f) => `<div class="fact">
-        <strong>${esc(f.title)}</strong> — ${rs(f.amount - f.paid)} due by ${day(f.due_on)}
+      ${fees.filter((f) => f.paid < netOf(f)).map((f) => { const rem = netOf(f) - f.paid; return `<div class="fact">
+        <strong>${esc(f.title)}</strong> — ${rs(rem)} due by ${day(f.due_on)}${f.discount ? ` (Disc ${rs(f.discount)})` : ''}${f.fine ? ` (Fine ${rs(f.fine)})` : ''}
         ${ui.payOnline === f.id
-          ? form('payments/online', `<div class="two">${field('Amount, ₹', 'amount', `type="number" min="1" max="${f.amount - f.paid}" value="${f.amount - f.paid}"`)}${choose('Pay via', 'method', [['UPI', 'UPI / QR (Instant)'], ['NetBanking', 'NetBanking / Card']])}</div>`, 'Pay Now', { body: { fee: f.id }, ok: 'Payment successful!' })
+          ? form('payments/online', `<div class="two">${field('Amount, ₹', 'amount', `type="number" min="1" max="${rem}" value="${rem}"`)}${choose('Pay via', 'method', [['UPI', 'UPI / QR (Instant)'], ['NetBanking', 'NetBanking / Card']])}</div>`, 'Pay Now', { body: { fee: f.id }, ok: 'Payment successful!' })
           : `<div style="margin-top:8px"><button type="button" class="main" data-payonline="${f.id}">Pay Online (UPI)</button></div>`}
-      </div>`).join('')}
+      </div>`; }).join('')}
       ${got.length ? `<h2>Payment Receipts</h2><ul class="list">${got.map((p) => `<li><span>Receipt #${p.receipt}, ${rs(p.amount)}<br><small>${esc(p.title)}, ${p.method}, ${day(p.day)}</small></span><button type="button" data-print="receipt" data-payload="${js({ ...p, student: D.student.name, class: D.student.class })}">Receipt PDF</button></li>`).join('')}</ul>` : ''}` };
   },
 
@@ -313,12 +452,15 @@ const SCREENS = {
 
   requests() {
     const role = D.me.role;
-    const leaves = D.leaves || [], certs = D.certificates || [];
+    const leaves = D.leaves || [], certs = D.certificates || [], enquiries = D.enquiries || [];
     if (role === 'principal') {
       return { ...mine(), html: `<h2>Leave Applications</h2>
         <ul class="list">${leaves.map((l) => `<li><span><strong>${esc(l.student)}</strong> (${esc(l.class)})<br><small>${day(l.from_day)} to ${day(l.to_day)}: ${esc(l.reason)}</small></span><span class="pill ${l.status === 'Rejected' ? 'stop' : l.status === 'Pending' ? 'due' : ''}">${l.status}</span>${l.status === 'Pending' ? `<div class="row">${act('Approve', 'leaves/decide', { id: l.id, status: 'Approved' }, { cls: 'main', ok: 'Leave approved' })}${act('Reject', 'leaves/decide', { id: l.id, status: 'Rejected' }, { cls: 'danger', ok: 'Leave rejected' })}</div>` : ''}</li>`).join('') || '<li>No leave applications yet.</li>'}</ul>
         <h2>Certificate Requests (Bonafide / TC)</h2>
-        <ul class="list">${certs.map((k) => `<li><span><strong>${k.kind}: ${esc(k.student)}</strong> (${esc(k.class)})<br><small>${esc(k.reason)}${k.cert_no ? ' &bull; Cert #' + k.cert_no : ''}</small></span><span class="pill ${k.status === 'Rejected' ? 'stop' : k.status === 'Pending' ? 'due' : ''}">${k.status}</span>${k.status === 'Pending' ? `<div class="row">${act('Issue Certificate', 'certificates/decide', { id: k.id, status: 'Issued' }, { cls: 'main', ok: 'Certificate issued' })}${act('Reject', 'certificates/decide', { id: k.id, status: 'Rejected' }, { cls: 'danger', ok: 'Request rejected' })}</div>` : k.status === 'Issued' ? `<button type="button" data-print="cert" data-payload="${js({ cert: k, studentName: k.student, className: k.class, roll: k.roll })}">Print PDF</button>` : ''}</li>`).join('') || '<li>No certificate requests yet.</li>'}</ul>` };
+        <ul class="list">${certs.map((k) => `<li><span><strong>${k.kind}: ${esc(k.student)}</strong> (${esc(k.class)})<br><small>${esc(k.reason)}${k.cert_no ? ' &bull; Cert #' + k.cert_no : ''}</small></span><span class="pill ${k.status === 'Rejected' ? 'stop' : k.status === 'Pending' ? 'due' : ''}">${k.status}</span>${k.status === 'Pending' ? `<div class="row">${act('Issue Certificate', 'certificates/decide', { id: k.id, status: 'Issued' }, { cls: 'main', ok: 'Certificate issued' })}${act('Reject', 'certificates/decide', { id: k.id, status: 'Rejected' }, { cls: 'danger', ok: 'Request rejected' })}</div>` : k.status === 'Issued' ? `<button type="button" data-print="cert" data-payload="${js({ cert: k, studentName: k.student, className: k.class, roll: k.roll })}">Print PDF</button>` : ''}</li>`).join('') || '<li>No certificate requests yet.</li>'}</ul>
+        <h2>New Admission Enquiries</h2>
+        ${fold('enq', 'Add admission enquiry', form('enquiries/add', `<div class="two">${field('Student name', 'student_name', 'maxlength="80"')}${field('Applying for class', 'applying_class', 'maxlength="30" placeholder="Class 6"')}</div><div class="two">${field('Parent name', 'parent_name', 'maxlength="80"')}${field('Phone', 'phone', LOGIN + ' inputmode="tel"')}</div>` + field('Notes', 'notes', 'maxlength="250" optional'), 'Save Enquiry', { ok: 'Enquiry saved' }))}
+        <ul class="list">${enquiries.map((e) => `<li><span><strong>${esc(e.student_name)}</strong> (${esc(e.applying_class)})<br><small>${esc(e.parent_name)}, ${esc(e.phone)}${e.notes ? ' &bull; ' + esc(e.notes) : ''} (${day(e.day)})</small></span><span class="pill ${e.status === 'New' ? 'due' : ''}">${esc(e.status)}</span><div class="row">${['Contacted', 'Visited', 'Admitted', 'Closed'].map((st) => act(st, 'enquiries/status', { id: e.id, status: st }, { cls: e.status === st ? 'main' : '', ok: 'Updated' })).join('')}</div></li>`).join('') || '<li>No enquiries yet.</li>'}</ul>` };
     }
     const kids = role === 'parent' ? D.children : (D.student ? [D.student] : []);
     if (!kids.length) return { ...mine(), html: '<h2>No student linked</h2>' };
@@ -365,24 +507,24 @@ const SCREENS = {
 
   notices() {
     const role = D.me.role, write = role === 'principal' || (role === 'teacher' && D.classes.length);
-    return { ...(role === 'parent' || role === 'student' ? { stage: 'ride' } : mine()), html: `<h2>${role === 'teacher' ? 'Homework and notices' : 'Notices'}</h2>${write ? form('notices', (role === 'teacher' ? `<div class="two">${choose('Class', 'class', D.classes.map((c) => [c.id, c.name]))}${choose('Type', 'kind', [['Homework', 'Homework'], ['Notice', 'Notice']])}</div>` : choose('For', 'class', [['', 'Everyone in the school'], ...D.classes.map((c) => [c.id, c.name])])) + '<label for="f-body">Message<textarea id="f-body" name="body" maxlength="1000" required></textarea></label>', 'Send', { ok: 'Sent' }) + '<h2>Sent earlier</h2>' : ''}${notices(D.notices || [])}` };
+    return { ...(role === 'parent' || role === 'student' ? { stage: 'ride' } : mine()), html: `<h2>${role === 'teacher' ? 'Homework and notices' : 'Notices'}</h2>${write ? form('notices', (role === 'teacher' ? `<div class="two">${choose('Class', 'class', D.classes.map((c) => [c.id, c.name]))}${choose('Type', 'kind', [['Homework', 'Homework'], ['Notice', 'Notice']])}</div>` : choose('For', 'class', [['', 'Everyone in the school'], ...D.classes.map((c) => [c.id, c.name])])) + '<label for="f-body">Message<textarea id="f-body" name="body" maxlength="1000" required></textarea></label><label>Attach Photo or PDF Worksheet (optional)<input type="file" accept="image/*,application/pdf" data-att-to="notice"></label><input type="hidden" id="f-att-data" name="attachment_data"><input type="hidden" id="f-att-name" name="attachment_name">', 'Send', { ok: 'Sent' }) + '<h2>Sent earlier</h2>' : ''}${notices(D.notices || [])}` };
   },
 
   child() {
     if (!D.children.length) return { ...mine(), html: '<h2>No child is linked to this login</h2><p>Ask the school office to add your child with this mobile number.</p>' };
     return { stage: 'ride', html: D.children.map((k) => {
-      const fees = D.fees.filter((f) => f.student_id === k.id), left = fees.reduce((a, f) => a + f.amount - f.paid, 0), got = D.payments.filter((p) => p.student_id === k.id), work = D.notices.find((n) => n.kind === 'Homework' && n.class === k.class);
+      const fees = D.fees.filter((f) => f.student_id === k.id), left = fees.reduce((a, f) => a + netOf(f) - f.paid, 0), got = D.payments.filter((p) => p.student_id === k.id), work = D.notices.find((n) => n.kind === 'Homework' && n.class === k.class);
       const subAtt = (D.subject_attendance || []).filter((a) => a.student_id === k.id);
       const books = (D.book_issues || []).filter((b) => b.student_id === k.id && !b.returned_on);
       return `${idCardHtml(k)}
-        <div class="fact"><h3>Today</h3><span class="big" style="${k.present === false ? 'color:var(--red)' : ''}">${k.present === null ? 'Not marked yet' : k.present ? 'In school' : 'Absent'}</span>${k.present === false ? 'If this is wrong, call the school office.' : k.days ? `Came ${k.came} of ${k.days} days this month.` : ''}</div>
+        <div class="fact"><h3>Today</h3><span class="big" style="${k.present === false ? 'color:var(--red)' : ''}">${k.present === null ? 'Not marked yet' : k.present ? 'In school' : 'Absent'}</span>${k.present === false ? 'If this is wrong, call the school office.' : k.days ? `Came ${k.came} of ${k.days} days this month.` : ''}${attendanceCalendar(D.attendance_log, k.id)}</div>
         ${k.route_name ? `<div class="fact"><h3>School Bus</h3><span class="big">${esc(k.route_status)}</span>${esc(k.route_name)} (${esc(k.bus_no)})${k.stop_name ? ' &bull; Stop: ' + esc(k.stop_name) : ''}${k.route_note ? '<br>' + esc(k.route_note) : ''}${k.route_updated ? '<br><small>Updated ' + esc(k.route_updated) + '</small>' : ''}</div>` : ''}
         <div class="fact"><h3>Fees</h3><span class="big">${left ? rs(left) + ' due' : fees.length ? 'All paid' : 'No fees yet'}</span>
-        ${fees.filter((f) => f.paid < f.amount).map((f) => `<div style="margin-top:8px">${esc(f.title)}: ${rs(f.amount - f.paid)} by ${day(f.due_on)}
+        ${fees.filter((f) => f.paid < netOf(f)).map((f) => { const rem = netOf(f) - f.paid; return `<div style="margin-top:8px">${esc(f.title)}: ${rs(rem)} by ${day(f.due_on)}${f.discount ? ` (Disc ${rs(f.discount)})` : ''}${f.fine ? ` (Fine ${rs(f.fine)})` : ''}
           ${ui.payOnline === f.id
-            ? form('payments/online', `<div class="two">${field('Amount, ₹', 'amount', `type="number" min="1" max="${f.amount - f.paid}" value="${f.amount - f.paid}"`)}${choose('Pay via', 'method', [['UPI', 'UPI / QR (Instant)'], ['NetBanking', 'NetBanking / Card']])}</div>`, 'Pay Now', { body: { fee: f.id }, ok: 'Payment successful!' })
+            ? form('payments/online', `<div class="two">${field('Amount, ₹', 'amount', `type="number" min="1" max="${rem}" value="${rem}"`)}${choose('Pay via', 'method', [['UPI', 'UPI / QR (Instant)'], ['NetBanking', 'NetBanking / Card']])}</div>`, 'Pay Now', { body: { fee: f.id }, ok: 'Payment successful!' })
             : `<div><button type="button" class="main" style="margin-top:6px" data-payonline="${f.id}">Pay Online (UPI)</button></div>`}
-        </div>`).join('')}
+        </div>`; }).join('')}
         ${got.length ? fold('r' + k.id, 'Receipts &amp; PDFs', `<ul class="list">${got.map((p) => `<li><span>Receipt ${p.receipt}, ${rs(p.amount)}<br><small>${esc(p.title)}, ${p.method}, ${day(p.day)}</small></span><button type="button" data-print="receipt" data-payload="${js({ ...p, student: k.name, class: k.class })}">Receipt PDF</button></li>`).join('')}</ul>`) : ''}</div>
         <div class="fact"><h3>Latest homework</h3>${work ? `${esc(work.body)}<br><small>${day(work.day)}</small>` : 'None yet.'}</div>
         ${subAtt.length ? `<div class="fact"><h3>Lecture attendance</h3><ul class="list">${subAtt.slice(0, 8).map((a) => `<li><span>${esc(a.subject)} (P${a.period_no})<br><small>${day(a.day)}</small></span><span class="pill ${a.present ? '' : 'due'}">${a.present ? 'Present' : 'Absent'}</span></li>`).join('')}</ul></div>` : ''}
@@ -393,9 +535,9 @@ const SCREENS = {
     const s = D.student;
     if (!s) return { ...mine(), html: '<h2>No student profile linked</h2><p>Ask the school office to link your login.</p>' };
     const subAtt = D.subject_attendance || [], books = (D.book_issues || []).filter((b) => !b.returned_on);
-    const left = (D.fees || []).reduce((a, f) => a + f.amount - f.paid, 0);
+    const left = (D.fees || []).reduce((a, f) => a + netOf(f) - f.paid, 0);
     return { stage: 'ride', html: `${idCardHtml(s)}
-      <div class="fact"><h3>Today’s Attendance</h3><span class="big" style="${s.present === false ? 'color:var(--red)' : ''}">${s.present === null ? 'Not marked yet' : s.present ? 'Present' : 'Absent'}</span>${s.days ? `Present ${s.came} of ${s.days} days this month (${Math.round((s.came / s.days) * 100)}%).` : ''}</div>
+      <div class="fact"><h3>Today’s Attendance</h3><span class="big" style="${s.present === false ? 'color:var(--red)' : ''}">${s.present === null ? 'Not marked yet' : s.present ? 'Present' : 'Absent'}</span>${s.days ? `Present ${s.came} of ${s.days} days this month (${Math.round((s.came / s.days) * 100)}%).` : ''}${attendanceCalendar(D.attendance_log, s.id)}</div>
       <div class="fact"><h3>Fees Balance</h3><span class="big">${left ? rs(left) + ' due' : 'Clear'}</span><a href="#app-sfees">Open Fees &amp; Online Pay</a></div>
       ${s.route_name ? `<div class="fact"><h3>My Bus</h3><span class="big">${esc(s.route_status)}</span>${esc(s.route_name)} (${esc(s.bus_no)})${s.stop_name ? ' &bull; Stop: ' + esc(s.stop_name) : ''}${s.route_note ? '<br>' + esc(s.route_note) : ''}</div>` : ''}
       ${subAtt.length ? `<div class="fact"><h3>Subject / Lecture Attendance</h3><ul class="list">${subAtt.slice(0, 12).map((a) => `<li><span>${esc(a.subject)} (P${a.period_no})<br><small>${day(a.day)}</small></span><span class="pill ${a.present ? '' : 'due'}">${a.present ? 'Present' : 'Absent'}</span></li>`).join('')}</ul></div>` : ''}
@@ -444,12 +586,18 @@ function render() {
   if (D.offline) s.html = `<h2>Cannot reach Evidyalaya</h2><p>${esc(D.offline)}</p><button class="main" data-do="retry" style="margin-top:16px">Try again</button>`;
   else if (me === undefined) s.html = '<p>Opening…</p>';
   else if (!me && D.setup && hash === 'app-setup' && !phone) { title = 'Welcome'; s.html = `<h2>Make the owner account</h2><p>One-time superadmin setup. Protected by your server SETUP_KEY.</p>${form('setup', field('Your name', 'name', 'maxlength="80" autocomplete="name"') + field('Mobile number or email', 'login', LOGIN) + field('Password, at least 8 characters', 'password', 'type="password" minlength="8" autocomplete="new-password"') + (D.needsKey ? field('Setup key from your server settings', 'key', 'type="password" autocomplete="off"') : ''), 'Make account')}<p class="note" style="margin-top:14px"><a href="#app">Back to Sign in</a></p>`; }
-  else if (!me) { title = 'Sign in'; s.html = `<h2>Sign in</h2>${form('login', field('Mobile number or email', 'login', 'maxlength="100" autocapitalize="none" autocomplete="username" spellcheck="false"') + field('Password', 'password', 'type="password" autocomplete="current-password"'), 'Sign in')}<p class="note" style="margin-top:18px">Forgot it, or have no login? The school office can give you a new password.</p>`; }
+  else if (!me) { title = 'Sign in'; s.html = `<h2>Sign in</h2>${ui.forgot ? `
+    <p class="note" style="margin-bottom:12px">Reset password using OTP:</p>
+    ${form('otp/request', field('Registered mobile number or email', 'login', LOGIN), 'Send OTP', { ok: 'OTP requested' })}
+    <div style="height:16px"></div>
+    ${form('otp/verify', field('Mobile number or email', 'login', LOGIN, 'otplog') + field('6-digit OTP', 'code', 'maxlength="10" inputmode="numeric"') + field('New password (min 8 chars)', 'password', 'type="password" minlength="8"', 'otppass'), 'Verify OTP &amp; Sign in', { ok: 'Password reset' })}
+    <p class="note" style="margin-top:14px"><button type="button" class="plain" data-do="toggleForgot">Back to Sign in</button></p>`
+    : `${form('login', field('Mobile number or email', 'login', 'maxlength="100" autocapitalize="none" autocomplete="username" spellcheck="false"') + field('Password', 'password', 'type="password" autocomplete="current-password"'), 'Sign in')}<p class="note" style="margin-top:18px"><button type="button" class="plain" data-do="toggleForgot">Forgot password? Reset with OTP</button></p>`}`; }
   else if (me.paused) { title = me.school; s.html = '<h2>This school is paused</h2><p>Nobody can use it until it is running again. Ask the school office.</p>'; }
   else if (me.mustChange) { title = me.school; sub = me.name; s.html = `<h2>Choose your own password</h2><p>Only you will know it.</p>${passwordForm()}`; }
   else {
     const list = TABS[me.role]; let tab = hash.slice(4); if (!Object.hasOwn(list, tab)) tab = Object.keys(list)[0];
-    if (ui.tab !== tab) { Object.assign(ui, { tab, q: '', kid: null, pay: null, payOnline: null, slogin: null, sroute: null }); }
+    if (ui.tab !== tab) { Object.assign(ui, { tab, q: '', kid: null, pay: null, payOnline: null, adj: null, slogin: null, sroute: null, sprof: null }); }
     const unread = (D.notifications || []).filter((n) => !n.read).length;
     title = me.role === 'owner' ? 'All schools' : me.school; sub = `${me.name}, ${me.role}`;
     tabs = Object.entries(list).map(([k, t]) => `<a href="#app-${k}" ${k === tab ? 'class="on" aria-current="page"' : ''}>${k === 'alerts' && unread ? `${t} (${unread})` : t}</a>`).join('');
@@ -485,11 +633,15 @@ async function send(el, body, showError) {
     if (path === 'exams/add') { ui.exam = out.id; ui.open.delete('exam'); } if (path === 'exams/marks') ui.open.delete('marks');
     if (path === 'routes/add') ui.open.delete('route'); if (path === 'books/add') ui.open.delete('book'); if (path === 'books/issue') ui.open.delete('issue');
     if (path === 'leaves/apply') ui.open.delete('leave'); if (path === 'certificates/request') ui.open.delete('cert');
+    if (path === 'enquiries/add') ui.open.delete('enq'); if (path === 'salary/add') ui.open.delete('sal');
+    if (path === 'school/profile') ui.open.delete('brand');
+    if (path === 'otp/request') { toast(out.message || 'OTP requested'); button.disabled = false; return; }
+    if (path === 'otp/verify') { ui = { open: new Set(), q: '', absent: {} }; if (location.hash !== '#app') location.hash = '#app'; }
     if (path === 'attendance') { delete ui.absent[body.class]; ring(); }
     if (path === 'schools/ask') ui.records = null;
-    ui.pay = null; ui.payOnline = null; ui.kid = null; ui.slogin = null; ui.sroute = null;
+    ui.pay = null; ui.payOnline = null; ui.adj = null; ui.kid = null; ui.slogin = null; ui.sroute = null; ui.sprof = null;
     await load();
-    const undo = el.dataset.undo, text = out.receipt ? `Saved. Receipt number ${out.receipt}` : el.dataset.ok;
+    const undo = el.dataset.undo, text = out.receipt ? `Saved. Receipt number ${out.receipt}` : out.reminded !== undefined ? `Sent reminders to ${out.reminded} student(s)` : el.dataset.ok;
     if (text) toast(text, undo && (async () => { try { await call(undo, body); } catch (e) { toast(e.message); } load(); }));
     if (ui.logins) $('side').scrollIntoView({ block: 'nearest' });
   } catch (e) { button.disabled = false; showError(e.message); }
@@ -509,6 +661,21 @@ const DO = {
   add() { ui.adding = true; render(); $('f-name').focus(); },
   noted() { ui.logins = null; render(); },
   retry() { D = { me: undefined }; load(); },
+  toggleForgot() { ui.forgot = !ui.forgot; render(); },
+  exportAtt() {
+    const stu = new Map((D.students || []).map((s) => [s.id, s]));
+    const cls = new Map((D.classes || []).map((c) => [c.id, c.name]));
+    const rows = [['Date', 'Class', 'Roll', 'Student', 'Status'], ...(D.attendance_log || []).map((a) => {
+      const s = stu.get(a.student_id) || {};
+      return [a.day, cls.get(a.class_id) || '', s.roll || '', s.name || a.student_id, a.present ? 'Present' : 'Absent'];
+    })];
+    downloadCsv(`attendance_${D.today.slice(0, 7)}.csv`, rows);
+  },
+  exportDues() {
+    const rows = [['Student', 'Class', 'Fee', 'Amount', 'Discount', 'Fine', 'Net', 'Paid', 'Due', 'Due Date', 'Parent Phone'],
+      ...(D.dues || []).map((d) => [d.name, d.class, d.title, d.amount, d.discount || 0, d.fine || 0, netOf(d), d.paid, netOf(d) - d.paid, d.due_on, d.parent_phone || ''])];
+    downloadCsv(`fee_dues_${D.today}.csv`, rows);
+  },
   async records() { try { ui.records = (await call('schools/records', { id: ui.school })).students; render(); } catch (e) { toast(e.message); load(); } },
   async copy() {
     const text = ui.logins.map((l) => `${l.name}\nLogin: ${l.login}\nPassword: ${l.password}`).join('\n\n');
@@ -535,18 +702,31 @@ document.addEventListener('click', (e) => {
   else if (d.smark) { const id = +d.smark, now = ui.subAbsent || []; ui.subAbsent = now.includes(id) ? now.filter((x) => x !== id) : [...now, id]; render(); }
   else if (d.attmode) { ui.attMode = d.attmode; render(); }
   else if (d.kid) { ui.kid = ui.kid === +d.kid ? null : +d.kid; render(); }
-  else if (d.slogin) { ui.slogin = +d.slogin; ui.sroute = null; render(); }
-  else if (d.sroute) { ui.sroute = +d.sroute; ui.slogin = null; render(); }
-  else if (d.pay) { ui.pay = +d.pay; render(); $('f-pay').focus(); }
+  else if (d.slogin) { ui.slogin = +d.slogin; ui.sroute = null; ui.sprof = null; render(); }
+  else if (d.sroute) { ui.sroute = +d.sroute; ui.slogin = null; ui.sprof = null; render(); }
+  else if (d.sprof) { ui.sprof = +d.sprof; ui.slogin = null; ui.sroute = null; render(); }
+  else if (d.pay) { ui.pay = +d.pay; ui.adj = null; render(); $('f-pay').focus(); }
+  else if (d.adj) { ui.adj = +d.adj; ui.pay = null; render(); }
   else if (d.payonline) { ui.payOnline = +d.payonline; render(); }
   else if (d.print) {
     const p = JSON.parse(d.payload);
-    if (d.print === 'receipt') openPrint(receiptDoc(p));
-    else if (d.print === 'report') openPrint(reportDoc(p.exam, p.student, p.marks));
-    else if (d.print === 'idcard') openPrint(idCardHtml(p, true));
-    else if (d.print === 'cert') openPrint(certDoc(p.cert, p.studentName, p.className, p.roll));
+    if (d.print === 'receipt') openPrint(receiptDoc(p), `Receipt_${p.receipt}`, `Fee Receipt #${p.receipt}: ${rs(p.amount)} paid by ${p.student || p.name} for ${p.title}`);
+    else if (d.print === 'report') openPrint(reportDoc(p.exam, p.student, p.marks), `ReportCard_${p.student.name}`, `Report Card (${p.exam.title}) for ${p.student.name}`);
+    else if (d.print === 'idcard') openPrint(idCardHtml(p, true), `ID_${p.name}`, `Student ID Card: ${p.name} (${p.class})`);
+    else if (d.print === 'cert') openPrint(certDoc(p.cert, p.studentName, p.className, p.roll), `${p.cert.kind}_${p.studentName}`, `${p.cert.kind} Certificate #${p.cert.cert_no} for ${p.studentName}`);
+    else if (d.print === 'salary') openPrint(salaryDoc(p), `Salary_${p.month}`, `Salary Slip (${p.month}): ${rs(p.net)}`);
   }
   else if (d.post) { if (d.sure && !b.armed) { b.armed = true; b.textContent = d.sure; return; } send(b, JSON.parse(d.body), toast); }
+});
+document.addEventListener('change', async (e) => {
+  if (e.target.dataset.imgTo) {
+    const f = e.target.files?.[0]; if (!f) return;
+    try { const out = await compressFile(f, false, 340); $(e.target.dataset.imgTo).value = out.data; toast('Image ready'); } catch (err) { toast(err.message); }
+  }
+  if (e.target.dataset.attTo) {
+    const f = e.target.files?.[0]; if (!f) return;
+    try { const out = await compressFile(f, true, 900); $('f-att-data').value = out.data; $('f-att-name').value = out.name; toast('Attachment ready: ' + out.name); } catch (err) { toast(err.message); }
+  }
 });
 document.addEventListener('toggle', (e) => { const d = e.target.dataset?.id; if (d) ui.open[e.target.open ? 'add' : 'delete'](d); }, true);
 document.addEventListener('input', (e) => {

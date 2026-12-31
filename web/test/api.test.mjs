@@ -234,6 +234,89 @@ test('student, driver, librarian modes and all new school/college facilities', a
   await refused(post('books/issue', { book: bookId, student: otherKid.id, due_on: '2027-01-20' }, kiran), 404);
 });
 
+test('branding, student profile, attachments, subject teachers, concessions, payroll, enquiries, OTP', async () => {
+  const { token: owner } = await post('login', { login: 'owner@x.in', password: 'longenough' });
+  const S1 = await school(owner, 'Sunrise School', '9444444401');
+  const S2 = await school(owner, 'Moonlight School', '9444444402');
+
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  await refused(post('school/profile', { address: 'Main Rd', phone: '9888888888', logo_url: 'javascript:alert(1)' }, S1.head), 400);
+  await post('school/profile', { address: 'Civil Lines', phone: '9888888888', logo_url: tinyPng, signature_url: tinyPng }, S1.head);
+  assert.equal((await state(S1.head)).school_info.address, 'Civil Lines');
+
+  const { data: c9 } = await post('classes/add', { name: '9A' }, S1.head);
+  await post('students/add', { class: c9.id, roll: 1, name: 'Vihaan', parent: 'Neha', phone: '9444444411' }, S1.head);
+  const vihaan = (await state(S1.head)).students[0];
+  await post('students/profile', { id: vihaan.id, admission_no: 'ADM-2026-01', dob: '2012-05-14', blood_group: 'B+', address: 'Kanpur', photo_url: tinyPng }, S1.head);
+  assert.equal((await state(S1.head)).students[0].admission_no, 'ADM-2026-01');
+
+  // Subject teacher (not class teacher of c9) gets access via timetable
+  const subLogin = (await post('staff/add', { name: 'Mr. Verma', login: 'verma@s1.in', role: 'teacher' }, S1.head)).data.logins[0];
+  const verma = await join(subLogin);
+  const vermaId = (await state(S1.head)).staff.find((s) => s.name === 'Mr. Verma').id;
+  await refused(post('attendance/subject', { class: c9.id, subject: 'Math', period: 1, absent: [] }, verma), 403);
+  await post('timetable/save', { class: c9.id, day_of_week: 'Tue', period_no: 2, start_time: '10:00', end_time: '10:45', subject: 'Math', teacher: vermaId }, S1.head);
+  await post('attendance/subject', { class: c9.id, subject: 'Math', period: 2, absent: [vihaan.id] }, verma);
+  const { data: ex9 } = await post('exams/add', { class: c9.id, title: 'Unit Test 1', exam_date: '2026-12-28', max_marks: 50 }, verma);
+  await post('exams/marks', { exam: ex9.id, subject: 'Math', max_marks: 50, entries: [{ student: vihaan.id, marks: 46 }] }, verma);
+  // Subject teacher can post homework with attachment, still cannot decide leaves or daily roll
+  await post('notices', { class: c9.id, kind: 'Homework', body: 'Solve Ex 4.2', attachment_name: 'sheet.png', attachment_data: tinyPng }, verma);
+  await refused(post('attendance', { class: c9.id, absent: [] }, verma), 403);
+
+  // Fee discount, fine, reminder, and daily collection
+  await post('fees/add', { class: c9.id, title: 'Annual Fee', amount: 10000, discount: 1000, fine: 500, due_on: '2027-02-01' }, S1.head);
+  const feeRow = (await state(S1.head)).dues[0];
+  assert.equal(feeRow.net_amount, 9500);
+  await post('fees/adjust', { fee: feeRow.id, discount: 1500, fine: 0 }, S1.head);
+  assert.equal((await state(S1.head)).dues[0].net_amount, 8500);
+  const rem = await post('fees/remind', {}, S1.head);
+  assert.equal(rem.data.reminded, 1);
+  await post('payments/add', { fee: feeRow.id, amount: 4000, method: 'UPI' }, S1.head);
+  assert.equal((await state(S1.head)).collection_today[0].total, 4000);
+
+  // Staff attendance & Salary slips
+  await post('staff/attendance', { user: vermaId, status: 'Present' }, S1.head);
+  await refused(post('salary/add', { user: vermaId, month: '2026-12', basic: 30000 }, verma), 403);
+  await post('salary/add', { user: vermaId, month: '2026-12', basic: 30000, bonus: 2000, deduction: 500, method: 'Bank transfer' }, S1.head);
+  const vermaState = await state(verma);
+  assert.equal(vermaState.my_staff_attendance[0].status, 'Present');
+  assert.equal(vermaState.my_salary_slips[0].net, 31500);
+
+  // Enquiries
+  await post('enquiries/add', { student_name: 'Riya', applying_class: 'Class 5', parent_name: 'Anil', phone: '9444444499', notes: 'Walk-in' }, S1.head);
+  const enqId = (await state(S1.head)).enquiries[0].id;
+  await post('enquiries/status', { id: enqId, status: 'Visited' }, S1.head);
+  assert.equal((await state(S1.head)).enquiries[0].status, 'Visited');
+
+  // RLS isolation on v2 tables
+  const s2v2 = await asSchool(S2.id, async (db) => ({
+    sa: (await db.rows('SELECT * FROM staff_attendance')).length,
+    sal: (await db.rows('SELECT * FROM salary_slips')).length,
+    enq: (await db.rows('SELECT * FROM enquiries')).length,
+  }));
+  assert.deepEqual(s2v2, { sa: 0, sal: 0, enq: 0 });
+
+  // Forgot password via OTP
+  let sentCode = null;
+  const origFetch = globalThis.fetch;
+  process.env.OTP_WEBHOOK_URL = 'https://otp.local/send';
+  globalThis.fetch = async (_u, opts) => {
+    sentCode = JSON.parse(opts.body).code;
+    return new Response('{}', { status: 200 });
+  };
+  try {
+    const req = await post('otp/request', { login: 'verma@s1.in' });
+    assert.equal(req.data.delivered, true);
+    assert.ok(/^\d{6}$/.test(sentCode));
+    await refused(post('otp/verify', { login: 'verma@s1.in', code: '000000', password: 'newpassword123' }), 401);
+    const ver = await post('otp/verify', { login: 'verma@s1.in', code: sentCode, password: 'newpassword123' });
+    assert.equal((await state(ver.token)).me.name, 'Mr. Verma');
+  } finally {
+    globalThis.fetch = origFetch;
+    delete process.env.OTP_WEBHOOK_URL;
+  }
+});
+
 test('guessing passwords gets blocked, even all at once', async () => {
   const tries = await Promise.allSettled(Array.from({ length: 14 }, () => post('login', { login: 'owner@x.in', password: 'wrong' })));
   assert.equal(tries.filter((t) => t.reason?.status === 401).length, 8);

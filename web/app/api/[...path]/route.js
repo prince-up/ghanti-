@@ -18,7 +18,7 @@ async function serve(req, { params }) {
       if (from && URL.parse(from)?.host !== host) return reply(403, { error: 'Open the app itself to do this.' });
       if (!req.headers.get('content-type')?.startsWith('application/json')) return reply(415, { error: 'Send JSON.' });
       const raw = await req.text();
-      if (raw.length > 100_000) return reply(413, { error: 'That is too much at once.' });
+      if (raw.length > 1_500_000) return reply(413, { error: 'File or message is too large (max 1.5 MB).' });
       try {
         body = JSON.parse(raw);
       } catch {}

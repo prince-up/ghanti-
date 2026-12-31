@@ -321,4 +321,87 @@ export const MIGRATIONS = [
     ).join('\n    ')}
     `;
   })(),
+  (() => {
+    const TENANT_V3 = ['staff_attendance', 'salary_slips', 'enquiries'];
+    return `
+    ALTER TABLE schools
+      ADD COLUMN address text NOT NULL DEFAULT '',
+      ADD COLUMN phone text NOT NULL DEFAULT '',
+      ADD COLUMN logo_url text NOT NULL DEFAULT '',
+      ADD COLUMN signature_url text NOT NULL DEFAULT '';
+
+    ALTER TABLE students
+      ADD COLUMN photo_url text NOT NULL DEFAULT '',
+      ADD COLUMN admission_no text NOT NULL DEFAULT '',
+      ADD COLUMN dob date,
+      ADD COLUMN blood_group text NOT NULL DEFAULT '',
+      ADD COLUMN address text NOT NULL DEFAULT '';
+
+    ALTER TABLE notices
+      ADD COLUMN attachment_name text NOT NULL DEFAULT '',
+      ADD COLUMN attachment_data text NOT NULL DEFAULT '';
+
+    ALTER TABLE fees
+      ADD COLUMN discount integer NOT NULL DEFAULT 0 CHECK (discount >= 0),
+      ADD COLUMN fine integer NOT NULL DEFAULT 0 CHECK (fine >= 0);
+
+    CREATE TABLE staff_attendance (
+      school_id integer NOT NULL REFERENCES schools(id),
+      user_id integer NOT NULL,
+      day date NOT NULL,
+      status text NOT NULL CHECK (status IN ('Present','Absent','Half-day','Leave')),
+      marked_by integer NOT NULL REFERENCES users(id),
+      marked_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, day),
+      FOREIGN KEY (school_id, user_id) REFERENCES users(school_id, id)
+    );
+    CREATE INDEX ON staff_attendance (school_id, day);
+
+    CREATE TABLE salary_slips (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      user_id integer NOT NULL,
+      month text NOT NULL,
+      basic integer NOT NULL CHECK (basic >= 0),
+      bonus integer NOT NULL DEFAULT 0 CHECK (bonus >= 0),
+      deduction integer NOT NULL DEFAULT 0 CHECK (deduction >= 0),
+      net integer NOT NULL CHECK (net >= 0),
+      paid_on date NOT NULL,
+      method text NOT NULL CHECK (method IN ('Cash','UPI','Cheque','Bank transfer')),
+      created_by integer NOT NULL REFERENCES users(id),
+      UNIQUE (user_id, month),
+      FOREIGN KEY (school_id, user_id) REFERENCES users(school_id, id)
+    );
+
+    CREATE TABLE enquiries (
+      id serial PRIMARY KEY,
+      school_id integer NOT NULL REFERENCES schools(id),
+      student_name text NOT NULL,
+      applying_class text NOT NULL,
+      parent_name text NOT NULL,
+      phone text NOT NULL,
+      notes text NOT NULL DEFAULT '',
+      status text NOT NULL DEFAULT 'New' CHECK (status IN ('New','Contacted','Visited','Admitted','Closed')),
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+
+    CREATE TABLE password_otps (
+      login text PRIMARY KEY,
+      code_hash text NOT NULL,
+      expires_at timestamptz NOT NULL,
+      tries integer NOT NULL DEFAULT 0,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
+
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ${TENANT_V3.join(', ')} TO ghanti_school;
+    GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ghanti_school;
+
+    ${TENANT_V3.map(
+      (t) => `ALTER TABLE ${t} ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY own_school ON ${t} TO ghanti_school
+      USING (school_id = nullif(current_setting('app.school', true), '')::int)
+      WITH CHECK (school_id = nullif(current_setting('app.school', true), '')::int);`,
+    ).join('\n    ')}
+    `;
+  })(),
 ];

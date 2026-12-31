@@ -159,7 +159,19 @@ details form{margin-top:8px}
 .idcard{border:3px solid var(--ink);background:var(--white);box-shadow:0 6px 0 var(--ink);margin-bottom:18px}
 .idcard-head{background:var(--ink);color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .idcard-body{padding:16px;display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center}
-.avatar{width:64px;height:64px;background:var(--bus);border:3px solid var(--ink);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800}
+.avatar{width:64px;height:64px;background:var(--bus);border:3px solid var(--ink);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;overflow:hidden}
+.avatar img,.photo{width:100%;height:100%;object-fit:cover;display:block}
+.doc-brand{display:flex;align-items:center;gap:14px;border-bottom:3px solid var(--ink);padding-bottom:12px;margin-bottom:14px}
+.doc-logo{width:56px;height:56px;object-fit:contain;border:2px solid var(--ink);background:#fff;flex:none}
+.doc-sign{margin-top:24px;display:flex;justify-content:flex-end}
+.doc-sign>div{text-align:center}
+.doc-sign img{max-height:52px;max-width:160px;object-fit:contain;display:block;margin:0 auto 4px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:10px 0 14px}
+.cal span{border:2px solid var(--ink);padding:5px 2px;text-align:center;font-size:13px;font-weight:700;background:#fff}
+.cal .cal-p{background:#16804a;color:#fff;border-color:#16804a}
+.cal .cal-a{background:var(--red);color:#fff;border-color:var(--red)}
+.cal .cal-h{background:var(--bus);font-size:12px}
+.att-img{max-width:100%;max-height:240px;border:2px solid var(--ink);margin-top:8px;display:block}
 .tbl-wrap{overflow-x:auto;margin:10px 0 18px}
 .tbl{width:100%;border-collapse:collapse;font-size:15px}
 .tbl th,.tbl td{border:2px solid var(--ink);padding:8px 10px;text-align:left;vertical-align:top}
@@ -173,7 +185,7 @@ details form{margin-top:8px}
 .sheet-box{background:#fff;border:3px solid var(--ink);max-width:720px;width:100%;max-height:90svh;overflow:auto;padding:24px}
 .sheet-doc{border:3px solid var(--ink);padding:24px;background:#fff}
 .sheet-doc h2{font-size:28px;margin-bottom:4px}
-.sheet-bar{display:flex;justify-content:space-between;gap:12px;margin-bottom:16px}
+.sheet-bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-bottom:16px}
 @media print{
   body>*:not(#print-sheet){display:none!important}
   #print-sheet{position:static;background:#fff;padding:0;display:block!important}
@@ -188,7 +200,7 @@ details form{margin-top:8px}
 </main>
 <div id="print-sheet" hidden>
   <div class="sheet-box">
-    <div class="sheet-bar"><button class="main" id="print-now">Print / Save PDF</button><button id="print-close">Close</button></div>
+    <div class="sheet-bar"><div class="row"><button class="main" id="print-now">Print / Save PDF</button><button id="print-dl">Download</button><button id="print-wa">Share</button></div><button id="print-close">Close</button></div>
     <div class="sheet-doc" id="print-body"></div>
   </div>
 </div>

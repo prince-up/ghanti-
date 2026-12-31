@@ -215,6 +215,37 @@ const collectionBox = () => {
   return `<div class="fact"><h3>Today’s Collection</h3><span class="big">${rs(total)}</span>${rows.map((r) => `${esc(r.method)}: ${rs(r.total)} (${r.count})`).join(' &bull; ')}</div>`;
 };
 
+const SVG_PATHS = {
+  today: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  portal: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  child: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 14.5-4 16 0"/>',
+  schools: '<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-5h6v5"/>',
+  students: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  staff: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/>',
+  timetable: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  exams: '<path d="M12 15a6 6 0 1 0 0-12 6 6 0 0 0 0 12Z"/><path d="M8.21 13.89 7 23l5-3 5 3-1.21-9.12"/>',
+  fees: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
+  sfees: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
+  campus: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M3 11h18M7 20v-3M17 20v-3"/>',
+  route: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M3 11h18M7 20v-3M17 20v-3"/>',
+  library: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/>',
+  requests: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+  leaves: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+  notices: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  alerts: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  attendance: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+  account: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  more: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+};
+const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${SVG_PATHS[k] || SVG_PATHS.today}</svg>`;
+const kpiCards = (items) => `<div class="kpis">${items.map(([label, val, sub, ic, red]) => `<div class="kpi"><div class="kpi-top"><span>${label}</span><span class="kpi-ic">${icon(ic)}</span></div><div class="kpi-val" ${red ? 'style="color:var(--red)"' : ''}>${val}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div>`).join('')}</div>`;
+const PRIMARY_NAV = {
+  principal: ['today', 'students', 'fees', 'alerts'],
+  teacher: ['attendance', 'exams', 'notices', 'alerts'],
+  parent: ['child', 'exams', 'notices', 'alerts'],
+  student: ['portal', 'sfees', 'exams', 'alerts'],
+};
+
 const timetableBlock = (rows, canEdit = false, teachers = [], classes = []) => {
   const byDay = DAYS.map((d) => [d, rows.filter((r) => r.day_of_week === d)]).filter(([, list]) => list.length);
   return `
@@ -297,19 +328,35 @@ const SCREENS = {
       ${act('Give the principal a new password', 'schools/reset', { id: s.id }, { sure: 'Yes, replace the old password' })}</div>
       ${ui.records ? `<h2>Students</h2><ul class="list">${ui.records.map((r) => `<li><span>${esc(r.name)}<br><small>${esc(r.class)}, roll ${r.roll}</small></span></li>`).join('') || '<li>No students yet.</li>'}</ul>` : ''}` };
     const all = D.schools, sum = (f) => rs(all.filter(f).reduce((a, x) => a + x.bill, 0));
-    return { stage: 'panel', html: `<h2>Your schools</h2>${all.length ? `<dl class="sums"><dt>Running</dt><dd>${all.filter((x) => x.on).length} of ${all.length}</dd><dt>Students</dt><dd>${num(all.reduce((a, x) => a + x.students, 0))}</dd><dt>Received this month</dt><dd>${sum((x) => x.paid)}</dd><dt>Still due</dt><dd style="color:var(--red)">${sum((x) => !x.paid)}</dd></dl>` : '<p>The town is empty. Add your first school and its building lands here.</p>'}
+    return { stage: 'panel', html: `<h2>Your schools</h2>${all.length ? kpiCards([
+      ['Running', `${all.filter((x) => x.on).length} / ${all.length}`, 'active schools', 'schools'],
+      ['Students', num(all.reduce((a, x) => a + x.students, 0)), 'across all schools', 'students'],
+      ['Received', sum((x) => x.paid), 'this month', 'fees'],
+      ['Still due', sum((x) => !x.paid), 'pending billing', 'alerts', true],
+    ]) : '<p>The town is empty. Add your first school and its building lands here.</p>'}
       <button class="main" data-do="add" style="width:100%;margin-block:14px">Add a school</button>${all.length ? field('Find a school', 'q', `type="search" data-find placeholder="Name or city" value="${esc(ui.q)}" optional`) : ''}
       <ul class="list" style="margin-top:8px">${all.filter((x) => (x.name + ' ' + x.city).toLowerCase().includes(ui.q.toLowerCase())).map((x) => `<li><span>${esc(x.name)}<br><small>${esc(x.city)}, ${num(x.students)} students</small></span>${!x.on ? '<span class="pill stop">Paused</span>' : x.paid ? '<span class="pill">Received</span>' : '<span class="pill due">Due</span>'}<button data-school="${x.id}">Open</button></li>`).join('')}</ul>` };
   },
 
   today() {
     const got = D.classes.reduce((a, c) => a + c.got, 0), asked = D.classes.reduce((a, c) => a + c.asked, 0);
+    const totalStudents = D.classes.reduce((a, c) => a + (c.students || 0), 0);
+    const markedToday = D.classes.reduce((a, c) => a + (c.marked || 0), 0);
+    const absentToday = D.classes.reduce((a, c) => a + (c.absent || 0), 0);
+    const unread = (D.notifications || []).filter((n) => !n.read).length;
     const pendingLeaves = (D.leaves || []).filter((l) => l.status === 'Pending').length;
     const pendingCerts = (D.certificates || []).filter((k) => k.status === 'Pending').length;
     const openEnq = (D.enquiries || []).filter((e) => ['New', 'Contacted', 'Visited'].includes(e.status)).length;
     const si = D.school_info || {};
     return { ...(asked ? { stage: 'bars', bars: bars() } : mine()), html: `${D.access === 'asked' ? `<div class="ask"><h3>Evidyalaya’s owner asks to view your student names</h3><p>Say no if you did not ask for help.</p><div class="row">${act('Allow', 'access', { value: true }, { cls: 'main', ok: 'Access allowed' })}${act('Say no', 'access', { value: false }, { ok: 'Access refused' })}</div></div>` : D.access === 'yes' ? `<div class="ask"><h3>Evidyalaya’s owner can view your student names</h3><p>${D.last_look ? 'Last viewed ' + day(D.last_look) + ' at ' + D.last_look.slice(11) + '.' : 'Not viewed yet.'}</p><div class="row">${act('Stop access', 'access', { value: false }, { ok: 'Access stopped' })}</div></div>` : ''}
-      <h2>${day(D.today)}</h2>${D.classes.length ? `<ul class="list">${D.classes.map((c) => `<li><span>${esc(c.name)}<br><small>${!c.students ? 'No students yet' : !c.teacher_id ? 'No teacher yet' : c.marked ? `${c.marked - c.absent} of ${c.marked} present` : 'Attendance not sent yet'}</small></span>${c.marked ? (c.absent ? `<span class="pill due">${c.absent} absent</span>` : '<span class="pill">All present</span>') : ''}</li>`).join('')}</ul>` : '<p>Start in Students: add a class, then its children. After that, add teachers in Staff.</p><a class="btn main" href="#app-students" style="margin-top:16px">Add the first class</a>'}
+      <h2>${day(D.today)}</h2>
+      ${kpiCards([
+        ['Students', num(totalStudents), `${D.classes.length} classes`, 'students'],
+        ['Present today', markedToday ? `${markedToday - absentToday}/${markedToday}` : 'Pending', `${absentToday} absent`, 'attendance', absentToday > 0],
+        ['Fees collected', rs(got), `of ${rs(asked)} total`, 'fees'],
+        ['Unread alerts', num(unread), `${pendingLeaves + pendingCerts} pending reqs`, 'alerts', unread > 0],
+      ])}
+      ${D.classes.length ? `<ul class="list">${D.classes.map((c) => `<li><span>${esc(c.name)}<br><small>${!c.students ? 'No students yet' : !c.teacher_id ? 'No teacher yet' : c.marked ? `${c.marked - c.absent} of ${c.marked} present` : 'Attendance not sent yet'}</small></span>${c.marked ? (c.absent ? `<span class="pill due">${c.absent} absent</span>` : '<span class="pill">All present</span>') : ''}</li>`).join('')}</ul>` : '<p>Start in Students: add a class, then its children. After that, add teachers in Staff.</p><a class="btn main" href="#app-students" style="margin-top:16px">Add the first class</a>'}
       ${(D.attendance_log || []).length ? `<div style="margin-top:12px"><button type="button" data-do="exportAtt">Export Attendance CSV (Excel)</button></div>` : ''}
       ${collectionBox()}
       ${pendingLeaves || pendingCerts || openEnq ? `<div class="fact"><h3>Pending items</h3><p>${pendingLeaves} leave(s), ${pendingCerts} certificate(s), ${openEnq} admission enquiry(s). <a href="#app-requests">Review now</a></p></div>` : ''}
@@ -407,8 +454,14 @@ const SCREENS = {
 
   fees() {
     const got = D.classes.reduce((a, c) => a + c.got, 0), asked = D.classes.reduce((a, c) => a + c.asked, 0), q = ui.q.toLowerCase();
+    const todayGot = (D.collection_today || []).reduce((a, r) => a + r.total, 0);
     const dues = D.dues.filter((d) => (d.name + ' ' + d.class + ' ' + d.title).toLowerCase().includes(q));
-    return { ...(asked ? { stage: 'bars', bars: bars() } : mine()), html: `<h2>Fees</h2>${asked ? `<dl class="sums"><dt>Asked</dt><dd>${rs(asked)}</dd><dt>Received</dt><dd>${rs(got)}</dd><dt>Still due</dt><dd style="color:var(--red)">${rs(asked - got)}</dd></dl>` : `<p>${D.students.length ? 'No fee has been added yet.' : 'Add students first, then their fees.'}</p>`}
+    return { ...(asked ? { stage: 'bars', bars: bars() } : mine()), html: `<h2>Fees</h2>${asked ? kpiCards([
+      ['Total asked', rs(asked), 'net payable', 'fees'],
+      ['Collected', rs(got), `${asked ? Math.round((got / asked) * 100) : 0}% received`, 'attendance'],
+      ['Still due', rs(asked - got), `${D.dues.length} unpaid`, 'alerts', asked > got],
+      ['Today', rs(todayGot), 'daily collection', 'fees'],
+    ]) : `<p>${D.students.length ? 'No fee has been added yet.' : 'Add students first, then their fees.'}</p>`}
       ${collectionBox()}
       ${D.students.length ? fold('fee', 'Add a fee', form('fees/add', field('Fee name', 'title', 'maxlength="40" placeholder="Term 1"') + `<div class="two">${field('Amount, ₹', 'amount', 'type="number" min="1" max="10000000" inputmode="numeric"')}${field('Last date', 'due_on', 'type="date"')}</div><div class="two">${field('Discount, ₹', 'discount', 'type="number" min="0" value="0" optional')}${field('Late fine, ₹', 'fine', 'type="number" min="0" value="0" optional')}</div>` + choose('For', 'class', [['', 'The whole school'], ...D.classes.map((c) => [c.id, c.name])]), 'Add fee', { ok: 'Fee added' })) : ''}
       ${D.dues.length ? `<div class="row" style="margin-bottom:12px">${act('Remind All Unpaid Parents', 'fees/remind', {}, { cls: 'main', ok: 'Fee reminders sent' })}<button type="button" data-do="exportDues">Export Dues CSV</button></div>` : ''}
@@ -512,12 +565,19 @@ const SCREENS = {
 
   child() {
     if (!D.children.length) return { ...mine(), html: '<h2>No child is linked to this login</h2><p>Ask the school office to add your child with this mobile number.</p>' };
+    const unread = (D.notifications || []).filter((n) => !n.read).length;
     return { stage: 'ride', html: D.children.map((k) => {
       const fees = D.fees.filter((f) => f.student_id === k.id), left = fees.reduce((a, f) => a + netOf(f) - f.paid, 0), got = D.payments.filter((p) => p.student_id === k.id), work = D.notices.find((n) => n.kind === 'Homework' && n.class === k.class);
       const subAtt = (D.subject_attendance || []).filter((a) => a.student_id === k.id);
       const books = (D.book_issues || []).filter((b) => b.student_id === k.id && !b.returned_on);
       return `${idCardHtml(k)}
-        <div class="fact"><h3>Today</h3><span class="big" style="${k.present === false ? 'color:var(--red)' : ''}">${k.present === null ? 'Not marked yet' : k.present ? 'In school' : 'Absent'}</span>${k.present === false ? 'If this is wrong, call the school office.' : k.days ? `Came ${k.came} of ${k.days} days this month.` : ''}${attendanceCalendar(D.attendance_log, k.id)}</div>
+        ${kpiCards([
+          ['Today', k.present === null ? 'Pending' : k.present ? 'In school' : 'Absent', k.days ? `${k.came}/${k.days} days this mo.` : '', 'attendance', k.present === false],
+          ['Fees due', left ? rs(left) : 'Clear', `${fees.length} fee items`, 'fees', left > 0],
+          ['Bus', k.route_status || 'None', k.route_name || 'Self commute', 'route'],
+          ['Alerts', num(unread), 'school updates', 'alerts', unread > 0],
+        ])}
+        <div class="fact"><h3>Attendance Calendar</h3>${k.present === false ? '<p class="err">Marked absent today. Contact office if wrong.</p>' : ''}${attendanceCalendar(D.attendance_log, k.id)}</div>
         ${k.route_name ? `<div class="fact"><h3>School Bus</h3><span class="big">${esc(k.route_status)}</span>${esc(k.route_name)} (${esc(k.bus_no)})${k.stop_name ? ' &bull; Stop: ' + esc(k.stop_name) : ''}${k.route_note ? '<br>' + esc(k.route_note) : ''}${k.route_updated ? '<br><small>Updated ' + esc(k.route_updated) + '</small>' : ''}</div>` : ''}
         <div class="fact"><h3>Fees</h3><span class="big">${left ? rs(left) + ' due' : fees.length ? 'All paid' : 'No fees yet'}</span>
         ${fees.filter((f) => f.paid < netOf(f)).map((f) => { const rem = netOf(f) - f.paid; return `<div style="margin-top:8px">${esc(f.title)}: ${rs(rem)} by ${day(f.due_on)}${f.discount ? ` (Disc ${rs(f.discount)})` : ''}${f.fine ? ` (Fine ${rs(f.fine)})` : ''}
@@ -536,8 +596,15 @@ const SCREENS = {
     if (!s) return { ...mine(), html: '<h2>No student profile linked</h2><p>Ask the school office to link your login.</p>' };
     const subAtt = D.subject_attendance || [], books = (D.book_issues || []).filter((b) => !b.returned_on);
     const left = (D.fees || []).reduce((a, f) => a + netOf(f) - f.paid, 0);
+    const unread = (D.notifications || []).filter((n) => !n.read).length;
     return { stage: 'ride', html: `${idCardHtml(s)}
-      <div class="fact"><h3>Today’s Attendance</h3><span class="big" style="${s.present === false ? 'color:var(--red)' : ''}">${s.present === null ? 'Not marked yet' : s.present ? 'Present' : 'Absent'}</span>${s.days ? `Present ${s.came} of ${s.days} days this month (${Math.round((s.came / s.days) * 100)}%).` : ''}${attendanceCalendar(D.attendance_log, s.id)}</div>
+      ${kpiCards([
+        ['Today', s.present === null ? 'Pending' : s.present ? 'Present' : 'Absent', s.days ? `${s.came}/${s.days} days this mo.` : '', 'attendance', s.present === false],
+        ['Fees due', left ? rs(left) : 'Clear', `${(D.fees || []).length} fee items`, 'fees', left > 0],
+        ['Bus', s.route_status || 'None', s.route_name || 'Self commute', 'route'],
+        ['Alerts', num(unread), 'unread updates', 'alerts', unread > 0],
+      ])}
+      <div class="fact"><h3>Attendance Calendar</h3>${attendanceCalendar(D.attendance_log, s.id)}</div>
       <div class="fact"><h3>Fees Balance</h3><span class="big">${left ? rs(left) + ' due' : 'Clear'}</span><a href="#app-sfees">Open Fees &amp; Online Pay</a></div>
       ${s.route_name ? `<div class="fact"><h3>My Bus</h3><span class="big">${esc(s.route_status)}</span>${esc(s.route_name)} (${esc(s.bus_no)})${s.stop_name ? ' &bull; Stop: ' + esc(s.stop_name) : ''}${s.route_note ? '<br>' + esc(s.route_note) : ''}</div>` : ''}
       ${subAtt.length ? `<div class="fact"><h3>Subject / Lecture Attendance</h3><ul class="list">${subAtt.slice(0, 12).map((a) => `<li><span>${esc(a.subject)} (P${a.period_no})<br><small>${day(a.day)}</small></span><span class="pill ${a.present ? '' : 'due'}">${a.present ? 'Present' : 'Absent'}</span></li>`).join('')}</ul></div>` : ''}
@@ -581,8 +648,8 @@ function render() {
   const me = D.me, inside = me && !me.mustChange && !me.paused;
   $('out').hidden = !me; $('enter').hidden = page === 'app'; $('enter').textContent = me ? 'Open my app' : 'Sign in';
   $('who').hidden = !phone; $('who').textContent = 'Evidyalaya';
-  if (page === 'home') { Object.assign(app, { schools: SAMPLE_TOWN, sel: null }); town?.sync(false); town?.mount(document.querySelector('[data-stage=home]')); scrolled(); return; }
-  let title = 'Evidyalaya', sub = '', tabs = '', s = { schools: SAMPLE_TOWN, stage: 'panel', html: '' };
+  if (page === 'home') { $('bnav').hidden = true; $('more-drawer').hidden = true; $('toggle-3d').hidden = true; Object.assign(app, { schools: SAMPLE_TOWN, sel: null }); town?.sync(false); town?.mount(document.querySelector('[data-stage=home]')); scrolled(); return; }
+  let title = 'Evidyalaya', sub = '', tabs = '', bnav = '', moreGrid = '', s = { schools: SAMPLE_TOWN, stage: 'panel', html: '' };
   if (D.offline) s.html = `<h2>Cannot reach Evidyalaya</h2><p>${esc(D.offline)}</p><button class="main" data-do="retry" style="margin-top:16px">Try again</button>`;
   else if (me === undefined) s.html = '<p>Opening…</p>';
   else if (!me && D.setup && hash === 'app-setup' && !phone) { title = 'Welcome'; s.html = `<h2>Make the owner account</h2><p>One-time superadmin setup. Protected by your server SETUP_KEY.</p>${form('setup', field('Your name', 'name', 'maxlength="80" autocomplete="name"') + field('Mobile number or email', 'login', LOGIN) + field('Password, at least 8 characters', 'password', 'type="password" minlength="8" autocomplete="new-password"') + (D.needsKey ? field('Setup key from your server settings', 'key', 'type="password" autocomplete="off"') : ''), 'Make account')}<p class="note" style="margin-top:14px"><a href="#app">Back to Sign in</a></p>`; }
@@ -600,14 +667,26 @@ function render() {
     if (ui.tab !== tab) { Object.assign(ui, { tab, q: '', kid: null, pay: null, payOnline: null, adj: null, slogin: null, sroute: null, sprof: null }); }
     const unread = (D.notifications || []).filter((n) => !n.read).length;
     title = me.role === 'owner' ? 'All schools' : me.school; sub = `${me.name}, ${me.role}`;
-    tabs = Object.entries(list).map(([k, t]) => `<a href="#app-${k}" ${k === tab ? 'class="on" aria-current="page"' : ''}>${k === 'alerts' && unread ? `${t} (${unread})` : t}</a>`).join('');
+    tabs = Object.entries(list).map(([k, t]) => `<a href="#app-${k}" ${k === tab ? 'class="on" aria-current="page"' : ''}>${icon(k)}<span>${k === 'alerts' && unread ? `${t} (${unread})` : t}</span></a>`).join('');
+    const entries = Object.entries(list);
+    const primKeys = PRIMARY_NAV[me.role] || entries.map(([k]) => k);
+    const prim = primKeys.filter((k) => list[k]);
+    bnav = prim.map((k) => `<a href="#app-${k}" class="${k === tab ? 'on' : ''}">${icon(k)}<span>${esc(list[k])}</span>${k === 'alerts' && unread ? `<span class="bdot">${unread}</span>` : ''}</a>`).join('');
+    if (entries.length > prim.length) bnav += `<button type="button" id="more-open">${icon('more')}<span>More</span></button>`;
+    moreGrid = entries.map(([k, t]) => `<a href="#app-${k}" class="${k === tab ? 'on' : ''}">${icon(k)}<span>${k === 'alerts' && unread ? `${t} (${unread})` : t}</span></a>`).join('');
     s = { ...(me.role === 'owner' ? { stage: 'panel' } : mine()), ...SCREENS[tab]() };
     if (me.role === 'owner') s.schools = D.schools;
   }
   $('title').textContent = title; $('sub').textContent = sub; $('tabs').innerHTML = tabs; $('side').innerHTML = (inside ? loginsBox() : '') + s.html; dirty = false;
+  $('bnav').innerHTML = bnav; $('bnav').hidden = !bnav;
+  $('more-grid').innerHTML = moreGrid;
+  $('toggle-3d').hidden = !inside; $('toggle-3d').textContent = ui.hide3d ? 'Show 3D' : 'Hide 3D';
+  const stageEl = document.querySelector('[data-stage=app]');
+  stageEl.hidden = Boolean(inside && ui.hide3d);
+  $('work').classList.toggle('wide', Boolean(inside && ui.hide3d));
   if (s.schools) app.schools = s.schools; app.sel = s.sel ?? null; if (s.room) app.room = s.room; if (s.bars) app.bars = s.bars;
   town?.sync(Boolean(ui.landed)); ui.landed = false;
-  town?.mount(document.querySelector('[data-stage=app]')); town?.setMode(s.stage); town?.poke();
+  if (!stageEl.hidden) { town?.mount(stageEl); town?.setMode(s.stage); town?.poke(); }
 }
 function pick(id) { if (!D.schools) return; Object.assign(ui, { school: id, adding: false, records: null }); render(); }
 function mark(id) {
@@ -742,6 +821,10 @@ document.addEventListener('change', async (e) => {
 });
 $('out').onclick = async () => { try { await call('logout', {}); } catch (e) { return toast(e.message); } ui = { open: new Set(), q: '', absent: {} }; D = { me: undefined }; load(); };
 $('ring').onclick = ring;
+$('toggle-3d').onclick = () => { ui.hide3d = !ui.hide3d; render(); };
+$('more-close').onclick = () => ($('more-drawer').hidden = true);
+$('more-drawer').onclick = (e) => { if (e.target.id === 'more-drawer' || e.target.closest('a')) $('more-drawer').hidden = true; };
+$('bnav').onclick = (e) => { if (e.target.closest('#more-open')) $('more-drawer').hidden = false; };
 
 /* ---------- PWA install & offline shell ---------- */
 if ('serviceWorker' in navigator && !phone) navigator.serviceWorker.register('/sw.js').catch(() => {});
